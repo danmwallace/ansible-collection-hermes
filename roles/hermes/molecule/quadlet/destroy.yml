@@ -1,0 +1,14 @@
+---
+- name: Destroy molecule instance
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Stop and remove hermes-quadlet container
+      containers.podman.podman_container:
+        name: hermes-quadlet
+        state: absent
+
+    - name: Remove the nested Podman storage volume
+      containers.podman.podman_volume:
+        name: hermes-quadlet-storage
+        state: absent

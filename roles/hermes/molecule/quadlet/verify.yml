@@ -1,0 +1,140 @@
+---
+# Each step re-applies the role with one input changed and checks that hermes
+# restarted exactly once (one new line in starts.log) and runs with the new value.
+# Overrides accumulate, so every step changes only the file it names.
+- name: Record the converged baseline
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    # Converge is the first deploy: the enable-and-start task starts hermes and
+    # the notified restart handler must not start it a second time.
+    - name: Assert hermes started once on first deploy, with the converged .env
+      ansible.builtin.assert:
+        that:
+          - hermes_test_starts | int == 1
+          - "'TERMINAL_ENV=local' in hermes_test_environ"
+          - "'ANTHROPIC_API_KEY=test-anthropic-key' in hermes_test_environ"  # molecule-test-only: fake value, not a real credential
+
+    - name: Keep the baseline start count
+      ansible.builtin.set_fact:
+        hermes_test_baseline: "{{ hermes_test_starts | int }}"
+
+- name: Re-apply the role unchanged
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with the converge values
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+
+- name: Check a no-op run does not restart hermes
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    - name: Assert the restart handler did not run and hermes did not restart
+      ansible.builtin.assert:
+        that:
+          - _hermes_quadlet_restart is not defined
+          - hermes_test_starts | int == hermes_test_baseline | int
+
+# The bug in #63: TERMINAL_ENV is only in data/.env, not in the Quadlet unit, so
+# before the fix nothing restarted hermes and it kept the old value.
+- name: Change a value that only data/.env holds
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with hermes_terminal_env changed
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_terminal_env: docker
+
+- name: Check the .env change restarted hermes once with the new value
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the rendered Quadlet unit
+      ansible.builtin.slurp:
+        src: /etc/containers/systemd/hermes.container
+      register: _hermes_test_unit
+
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    - name: Assert one restart, the new TERMINAL_ENV, and that the unit doesn't carry it
+      ansible.builtin.assert:
+        that:
+          - "'TERMINAL_ENV' not in (_hermes_test_unit.content | b64decode)"
+          - hermes_test_starts | int == hermes_test_baseline | int + 1
+          - "'TERMINAL_ENV=docker' in hermes_test_environ"
+
+# ANTHROPIC_API_KEY is in data/.env and in the unit's Environment=, so both tasks
+# notify; the handler must still run once.
+- name: Rotate a value held by both data/.env and the Quadlet unit
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with hermes_anthropic_api_key rotated
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_terminal_env: docker
+        hermes_anthropic_api_key: test-anthropic-key-rotated  # molecule-test-only: fake value, not a real credential
+
+- name: Check the combined change restarted hermes once with the new key
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    - name: Assert exactly one more restart and the rotated key
+      ansible.builtin.assert:
+        that:
+          - hermes_test_starts | int == hermes_test_baseline | int + 2
+          - "'ANTHROPIC_API_KEY=test-anthropic-key-rotated' in hermes_test_environ"  # molecule-test-only: fake value, not a real credential
+
+- name: Change a key merged into config.yaml
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with hermes_config_extra changed
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_terminal_env: docker
+        hermes_anthropic_api_key: test-anthropic-key-rotated  # molecule-test-only: fake value, not a real credential
+        hermes_config_extra:
+          max_concurrent_sessions: 20
+
+- name: Check the config.yaml change restarted hermes once
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read config.yaml
+      ansible.builtin.slurp:
+        src: /opt/hermes/data/config.yaml
+      register: _hermes_test_config
+
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    - name: Assert the merged value and exactly one more restart
+      ansible.builtin.assert:
+        that:
+          - (_hermes_test_config.content | b64decode | from_yaml).max_concurrent_sessions == 20
+          - hermes_test_starts | int == hermes_test_baseline | int + 3

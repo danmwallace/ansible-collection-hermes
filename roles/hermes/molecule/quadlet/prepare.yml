@@ -1,0 +1,30 @@
+---
+# A stand-in for the hermes image. Like hermes it reads data/.env at start, so a
+# value reaches the running process only through a restart. It exports the file
+# into PID 1's environment, where verify reads it, and appends a line to
+# data/starts.log on every start, so verify can count restarts exactly.
+# SIGKILL on stop: PID 1 `sleep` ignores SIGTERM, which would cost the 10 s timeout.
+- name: Prepare molecule instance
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Ensure the stand-in build directory exists
+      ansible.builtin.file:
+        path: /root/hermes-standin
+        state: directory
+        mode: "0755"
+
+    - name: Ensure the stand-in Containerfile is present
+      ansible.builtin.copy:
+        dest: /root/hermes-standin/Containerfile
+        mode: "0644"
+        content: |
+          FROM docker.io/library/busybox:1.37
+          STOPSIGNAL SIGKILL
+          CMD ["sh", "-c", "echo started >> /opt/data/starts.log && set -a && . /opt/data/.env && exec sleep 2147483647"]
+
+    - name: Ensure the stand-in image is built
+      containers.podman.podman_image:
+        name: localhost/hermes-standin
+        tag: test
+        path: /root/hermes-standin

@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+  gather_facts: true
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role in quadlet mode
+      ansible.builtin.import_role:
+        name: danmwallace.hermes.hermes

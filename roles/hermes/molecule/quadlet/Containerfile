@@ -1,0 +1,10 @@
+# Instance for the quadlet scenario: systemd as PID 1 plus rootful Podman, so the
+# role's Quadlet unit is generated and run as it is on ai01.
+FROM registry.fedoraproject.org/fedora:44
+RUN dnf -y install --setopt=install_weak_deps=False \
+      systemd podman python3 sudo shadow-utils \
+    && dnf clean all \
+    && groupadd docker \
+    && useradd -g docker ansible \
+    && mkdir -p /etc/containers/systemd
+CMD ["/sbin/init"]

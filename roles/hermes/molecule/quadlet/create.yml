@@ -1,0 +1,34 @@
+---
+- name: Create molecule instance
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    # Kept between runs as a build cache; remove with
+    # `podman image rm localhost/hermes-molecule-quadlet:44`.
+    - name: Ensure the systemd + Podman instance image is built
+      containers.podman.podman_image:
+        name: localhost/hermes-molecule-quadlet
+        tag: "44"
+        path: "{{ playbook_dir }}"
+        build:
+          file: "{{ playbook_dir }}/Containerfile"
+
+    # Nested Podman can't put overlay storage on the instance's overlay root, so
+    # its storage lives on a volume.
+    - name: Start hermes-quadlet with systemd as PID 1
+      containers.podman.podman_container:
+        name: hermes-quadlet
+        image: localhost/hermes-molecule-quadlet:44
+        state: started
+        command: /sbin/init
+        systemd: always
+        privileged: true
+        volumes:
+          - hermes-quadlet-storage:/var/lib/containers
+
+    - name: Wait for systemd in hermes-quadlet to finish booting
+      ansible.builtin.command:
+        argv: [podman, exec, hermes-quadlet, systemctl, is-system-running, --wait]
+      register: hermes_test_boot
+      changed_when: false
+      failed_when: hermes_test_boot.stdout not in ['running', 'degraded']

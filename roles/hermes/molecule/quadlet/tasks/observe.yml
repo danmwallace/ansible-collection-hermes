@@ -1,0 +1,31 @@
+---
+# Reads what the running hermes stand-in started with. The environ read retries
+# until PID 1 has exec'd sleep with data/.env loaded, so a restart that is still
+# settling is not read half-way; the start log is read after it.
+- name: Read the environment of the running hermes process
+  ansible.builtin.command:
+    argv: [podman, exec, hermes, sh, -c, "tr '\\0' '\\n' < /proc/1/environ"]
+  register: _hermes_test_environ
+  changed_when: false
+  retries: 15
+  delay: 1
+  until:
+    - _hermes_test_environ.rc == 0
+    - _hermes_test_environ.stdout_lines | select('match', '^TERMINAL_ENV=') | list | length > 0
+
+- name: Read the stand-in's start log
+  ansible.builtin.command:
+    argv: [cat, /opt/hermes/data/starts.log]
+  register: _hermes_test_starts
+  changed_when: false
+
+- name: Record start count and environment
+  ansible.builtin.set_fact:
+    hermes_test_starts: "{{ _hermes_test_starts.stdout_lines | length }}"
+    hermes_test_environ: "{{ _hermes_test_environ.stdout_lines }}"
+
+- name: Show what hermes is running with
+  ansible.builtin.debug:
+    msg: >-
+      starts={{ hermes_test_starts }}
+      {{ hermes_test_environ | select('match', '^(TERMINAL_ENV|ANTHROPIC_API_KEY)=') | list }}

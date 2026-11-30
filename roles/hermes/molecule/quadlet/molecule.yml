@@ -1,0 +1,38 @@
+---
+# Quadlet mode end to end: systemd is PID 1 in the instance and runs hermes.service
+# from the rendered Quadlet with rootful Podman inside it. Needs a privileged
+# container.
+# Keep this run out of the owner's ~/.ansible; see .config/molecule/collections.yml.
+prerun: false
+dependency:
+  name: galaxy
+  options:
+    force: true
+    collections-path: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home/collections
+    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/../../.config/molecule/collections.yml
+ansible:
+  env:
+    ANSIBLE_HOME: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home/collections:${HOME}/.ansible/collections:/usr/share/ansible/collections
+provisioner:
+  name: ansible
+  # Molecule skips molecule-notest by default; run those tasks here so the real
+  # enable-and-start task and the restart handlers both run, as on ai01.
+  options:
+    skip-tags: notest
+  inventory:
+    hosts:
+      all:
+        hosts:
+          hermes-quadlet:
+            ansible_connection: containers.podman.podman
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

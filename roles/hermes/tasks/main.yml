@@ -51,8 +51,10 @@
     mode: "0600"
   become: true
   no_log: true
-  notify: Restart hermes compose project
+  notify: Restart hermes
 
+# Rendered in both modes but read only by compose, so it notifies the compose
+# handler by name: in quadlet mode a change here must not restart hermes.
 - name: Render hermes docker-compose.yml from template
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -146,9 +148,7 @@
   become: true
   when: _hermes_config_merged != _hermes_config_current
   no_log: true
-  notify:
-    - Restart hermes compose project
-    - Restart hermes service
+  notify: Restart hermes
 
 - name: Deploy hermes via docker compose
   community.docker.docker_compose_v2:
@@ -169,8 +169,10 @@
     mode: "0644"
   become: true
   when: hermes_deploy_mode == 'quadlet'
-  notify: Restart hermes service
+  notify: Restart hermes
 
+# Registered so the restart handler can skip a service this task just started:
+# that start already read every file written above (see handlers/main.yml).
 - name: Enable and start hermes.service (Quadlet)
   ansible.builtin.systemd:
     name: hermes.service
@@ -179,5 +181,6 @@
     daemon_reload: true
   become: true
   when: hermes_deploy_mode == 'quadlet'
+  register: _hermes_quadlet_start
   tags:
     - molecule-notest

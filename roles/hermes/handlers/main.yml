@@ -1,5 +1,12 @@
 ---
+# One restart path for the files hermes reads in either deploy mode (data/.env,
+# config.yaml) and for the Quadlet unit: tasks notify the "Restart hermes" topic
+# and each handler below applies only in its deploy mode. docker-compose.yml
+# notifies the compose handler by name, since only compose reads it.
+# Ansible runs a notified handler once per flush however many tasks notified it,
+# so a run that changes several of these files restarts hermes once (#63).
 - name: Restart hermes compose project
+  listen: Restart hermes
   community.docker.docker_compose_v2:
     project_src: "{{ hermes_deploy_dir }}"
     files:
@@ -10,13 +17,21 @@
   tags:
     - molecule-notest
 
+# daemon_reload reruns the Quadlet generator, so a changed hermes.container is
+# picked up by the same restart. Skipped when the service wasn't running before
+# this run's enable-and-start task (first deploy, or it had stopped): that task
+# started it after every file was written, so restarting it again would only
+# start hermes twice. `status` in that result is the state before the task ran.
 - name: Restart hermes service
-  ansible.builtin.systemd:
+  listen: Restart hermes
+  ansible.builtin.systemd_service:
     name: hermes.service
     state: restarted
     daemon_reload: true
   become: true
-  when: hermes_deploy_mode == 'quadlet'
+  when:
+    - hermes_deploy_mode == 'quadlet'
+    - (_hermes_quadlet_start.status.ActiveState | default('active')) == 'active'
   tags:
     - molecule-notest
   register: _hermes_quadlet_restart

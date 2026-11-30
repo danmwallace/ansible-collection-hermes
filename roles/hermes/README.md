@@ -82,7 +82,9 @@ None declared in `meta/main.yml`. In practice the target host needs Docker insta
 7. Merges `hermes_default_model` and `hermes_config_extra` into the live `data/config.yaml` and writes it only when the result differs (see **config.yaml**).
 8. Brings the stack up via `community.docker.docker_compose_v2` (skipped when `hermes_skip_compose: true`).
 
-A `Restart hermes compose project` handler fires when either rendered file changes, so config edits take effect without manual intervention. The handler is also skipped when `hermes_skip_compose: true`.
+A change to `data/.env`, `config.yaml` or (in `quadlet` mode) the Quadlet unit notifies `Restart hermes`, which restarts hermes once at the end of the play however many of them changed: `systemctl restart hermes.service` in `quadlet` mode, a compose restart in `docker` mode (skipped when `hermes_skip_compose: true`). Hermes reads `data/.env` only at start, so without the restart a changed value would sit on disk unused. A `docker-compose.yml` change restarts only the compose project, since nothing else reads it. In `quadlet` mode the restart is skipped when `hermes.service` wasn't running before the run (first deploy, or it had stopped): the role's start already picked up every change.
+
+The `quadlet` Molecule scenario (`molecule test -s quadlet`; needs Podman that can run a privileged container booting systemd, rootless works) runs the unit for real and checks that a no-op run doesn't restart hermes and that each kind of change restarts it exactly once with the new value.
 
 ## config.yaml
 

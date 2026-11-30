@@ -1,0 +1,14 @@
+---
+# Role vars shared by converge and verify. Verify overrides single values to
+# change one file at a time.
+hermes_deploy_mode: quadlet
+hermes_image: localhost/hermes-standin
+hermes_image_tag: test
+hermes_traefik_enabled: false
+hermes_domain: test.local
+hermes_dashboard_basic_auth_password: test-password-not-for-production  # molecule-test-only: fake value, not a real credential
+hermes_api_server_key: test-api-key-min8chars  # molecule-test-only: fake value, not a real credential
+hermes_anthropic_api_key: test-anthropic-key  # molecule-test-only: fake value, not a real credential
+hermes_terminal_env: local
+hermes_config_extra:
+  max_concurrent_sessions: 10

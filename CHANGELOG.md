@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `hermes`: a change to `data/.env` now restarts hermes in `quadlet` mode (#63). It notified only the compose handler, so on a Quadlet host such as ai01 a rotated key or a new `hermes_terminal_env` was written but hermes kept running with the old environment. `data/.env`, `config.yaml` and the Quadlet unit now notify one `Restart hermes` topic, served by the compose handler in `docker` mode and `systemctl restart hermes.service` in `quadlet` mode, so a run that changes several of them restarts hermes once. A new `quadlet` Molecule scenario runs the unit under systemd and checks this.
+- `hermes`: in `quadlet` mode the first deploy no longer starts hermes twice. The restart handler is skipped when the enable-and-start task has just started the service, since that start already read every file the run wrote.
+
 ## [1.16.0] - 2026-11-27
 
 ### Added

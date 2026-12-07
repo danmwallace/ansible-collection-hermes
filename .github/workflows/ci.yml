@@ -23,7 +23,7 @@ jobs:
           path: ansible_collections/danmwallace/hermes
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Install ansible-dev-tools
         run: pip install ansible-dev-tools
       - name: Install collection dependencies
@@ -46,7 +46,7 @@ jobs:
           path: ansible_collections/danmwallace/hermes
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Install ansible-core
         run: pip install ansible-core
       - name: Build collection
@@ -69,7 +69,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.12"
+          python-version: "3.15"
       - name: Audit git tags against released versions
         run: python3 .github/scripts/sync_tags.py --all-versions .
       - name: Check tags, galaxy.yml and Galaxy agree

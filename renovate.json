@@ -89,6 +89,30 @@
       ],
       "groupName": "hermes_native python",
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Fedora base images take their versions from endoflife.date instead of the registry, whose newest numeric tag is the Rawhide branch (e.g. fedora:46 == fedora:rawhide). endoflife.date lists a cycle only once it is released, so the newest GA Fedora is proposed without hand-editing a cap each release; minimumReleaseAge holds any cycle whose releaseDate is still in the future",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "registry.fedoraproject.org/fedora",
+        "quay.io/fedora/fedora",
+        "fedora"
+      ],
+      "overrideDatasource": "endoflife-date",
+      "overridePackageName": "fedora",
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "hermes-agent is pinned in three roles (hermes and hermes_gateway via the docker image, hermes_native via the GitHub release) that must move together, so all of them land in one PR instead of one per role. Majors still get their own (single) PR via separateMajorMinor",
+      "matchPackageNames": [
+        "docker.io/nousresearch/hermes-agent",
+        "NousResearch/hermes-agent"
+      ],
+      "groupName": "hermes-agent",
+      "additionalBranchPrefix": "",
+      "commitMessageSuffix": ""
     }
   ]
 }

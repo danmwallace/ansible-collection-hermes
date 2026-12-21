@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-21
+
+### Changed
+
+- hermes-agent v0.23.3 → v1.0.5, its first major release (#69, #70, #71, #77). `hermes_native_repo_version`, `hermes_image_tag` and `hermes_gateway_image_tag` now default to `v1.0.5`. v1.0.1 fixes a High dashboard advisory (GHSA-jhq9-2fj9-wjvq). `requires-python` is unchanged (`>=3.11,<3.15`), so `hermes_native_python_version` stays `3.14`. Upstream now runs dashboard and `hermes serve` chats in the profile's gateway by default (`dashboard.sessions: gateway`; `legacy` restores the old mode). Verified in `hermes_native` on hypr-test (Fedora 45): both services started and the dashboard answered once its first-start web UI build finished. The container roles (`hermes`, `hermes_gateway`) were not run against v1.0.5 before this release.
+- `claude_code`: Claude Code 2.1.337 → 2.1.348 (#66, #76).
+- CI and the release workflow run on Python 3.15 (#72), and the Molecule scenarios use Fedora 45 (#78).
+
 ### Fixed
 
 - `hermes_native`: rebuilds the venv when its interpreter no longer exists, not only when `pyvenv.cfg` names a different Python. Fedora 45 (atomic-hyprland, 2026-12-21) removed the system `python3.14` the venvs were built on, which left `venv/bin/python` dangling while `pyvenv.cfg` still said 3.14, so `hermes-agent` and `hermes-dashboard` failed to exec (203/EXEC) and the role kept the broken venv. The rebuilt venv uses a uv-managed CPython 3.14 in the hermes user's home, so later OS Python changes don't break it. Verified on hypr-test: the venv was rebuilt, both services came up, and a second run reported no changes.

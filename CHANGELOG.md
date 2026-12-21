@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `hermes_native`: rebuilds the venv when its interpreter no longer exists, not only when `pyvenv.cfg` names a different Python. Fedora 45 (atomic-hyprland, 2026-12-21) removed the system `python3.14` the venvs were built on, which left `venv/bin/python` dangling while `pyvenv.cfg` still said 3.14, so `hermes-agent` and `hermes-dashboard` failed to exec (203/EXEC) and the role kept the broken venv. The rebuilt venv uses a uv-managed CPython 3.14 in the hermes user's home, so later OS Python changes don't break it. Verified on hypr-test: the venv was rebuilt, both services came up, and a second run reported no changes.
+
 ## [1.16.1] - 2026-11-30
 
 ### Fixed

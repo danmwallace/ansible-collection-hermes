@@ -17,7 +17,10 @@
 # left over from an older Python makes `uv sync --frozen` refuse to run. The
 # interpreter version is read from the venv's own pyvenv.cfg (uv writes
 # `version_info = 3.11.15`, the stdlib writes `version = ...`) and the venv is
-# rebuilt when its major.minor differs from hermes_native_python_version.
+# rebuilt when its major.minor differs from hermes_native_python_version, or
+# when its interpreter is gone: an image or OS update that removes the system
+# Python the venv was built on (Fedora 45 dropped python3.14) leaves
+# venv/bin/python dangling while pyvenv.cfg still names the right version.
 - name: Check whether the hermes-agent venv exists
   ansible.builtin.stat:
     path: "{{ hermes_native_install_dir }}/venv/pyvenv.cfg"
@@ -31,7 +34,15 @@
   register: _hermes_native_venv_cfg
   when: _hermes_native_venv_cfg_stat.stat.exists
 
-- name: Remove the hermes-agent venv when it was built with another Python
+- name: Check that the venv's interpreter still exists
+  ansible.builtin.stat:
+    path: "{{ hermes_native_install_dir }}/venv/bin/python"
+    follow: true
+  become: true
+  register: _hermes_native_venv_python_stat
+  when: _hermes_native_venv_cfg_stat.stat.exists
+
+- name: Remove the hermes-agent venv when it was built with another Python or lost it
   ansible.builtin.file:
     path: "{{ hermes_native_install_dir }}/venv"
     state: absent
@@ -43,7 +54,8 @@
          | default([''], true) | first }}
   when:
     - _hermes_native_venv_cfg_stat.stat.exists
-    - _hermes_native_venv_python != hermes_native_python_version | string
+    - (_hermes_native_venv_python != hermes_native_python_version | string)
+      or not _hermes_native_venv_python_stat.stat.exists
   register: _hermes_native_venv_removed
 
 - name: Create hermes-agent venv

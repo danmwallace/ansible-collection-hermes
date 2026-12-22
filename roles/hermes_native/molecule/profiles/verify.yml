@@ -22,6 +22,18 @@
           - hermes_native_verify_stat.stat.pw_name == 'hermes'
         quiet: true
 
+    - name: Read the home .env
+      ansible.builtin.slurp:
+        src: /home/hermes/.env
+      register: hermes_native_verify_home_env
+
+    - name: Check the stale API server lines are gone and the other line kept
+      ansible.builtin.assert:
+        that:
+          - "'API_SERVER_' not in (hermes_native_verify_home_env.content | b64decode)"
+          - "'OTHER=keep' in (hermes_native_verify_home_env.content | b64decode)"
+        fail_msg: /home/hermes/.env still overrides the role's API server settings
+
     - name: Read the profile config
       ansible.builtin.slurp:
         src: /home/hermes/profiles/desktop/config.yaml

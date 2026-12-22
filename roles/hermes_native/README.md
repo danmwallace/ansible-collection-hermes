@@ -132,6 +132,10 @@ env file, config.yaml, or the respective systemd unit changes.
   OpenAI-compatible API server). `hermes-dashboard.service` runs `hermes dashboard --insecure`
   (the web UI). They are separate processes — unlike the Docker image which uses s6-rc to
   supervise both under a single container entrypoint.
+- **`~/.env` can't override the API server**: Hermes loads `~/.env` as well as
+  `/etc/hermes-agent/env`, and `~/.env` wins. The role removes every `API_SERVER_*` line from
+  `~/.env` on each run (and restarts the agent if it did), so a rotated key always takes
+  effect. Other lines there, such as what `hermes setup` wrote, are left alone.
 - **config.yaml ownership**: since 1.8.0 the role merges into `~/config.yaml` (and each
   `~/profiles/<name>/config.yaml`) instead of replacing it. Ansible owns `model`, `approvals`,
   `platforms.api_server`, `gateway.platforms.discord` and whatever is in

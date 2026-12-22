@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+---
+# The API server settings belong to /etc/hermes-agent/env (service.yml). Hermes
+# also loads ~/.env, and values there win: on ai-master (2026-11-14) a stale
+# API_SERVER_KEY in ~/.env kept the old key working after a rotation, with
+# nothing to show for it. Strip every API_SERVER_* line; the rest of ~/.env
+# (what the setup wizard wrote) is left alone. Runs as the hermes user, like
+# the profile .env task, so a symlink planted there can't redirect a root write.
+- name: Ensure ~/.env doesn't override the API server settings
+  ansible.builtin.lineinfile:
+    path: "/home/{{ hermes_native_user }}/.env"
+    regexp: '^\s*(export\s+)?API_SERVER_'
+    state: absent
+  become: true
+  become_user: "{{ hermes_native_user }}"
+  no_log: true
+  notify: Restart hermes-agent service

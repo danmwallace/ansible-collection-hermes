@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `hermes_native`: strips `API_SERVER_*` lines from the hermes user's `~/.env`. Hermes loads that file too and its values win over `/etc/hermes-agent/env`, so on ai-master (2026-11-14) a stale `API_SERVER_KEY` there kept the old key working after a rotation, without any sign. The rest of `~/.env` is kept; the edit runs as the hermes user (a planted symlink can't redirect a root write) and restarts the agent when it changes. The `profiles` Molecule scenario plants stale lines and checks they're gone.
+
 ## [1.17.0] - 2026-12-21
 
 ### Changed

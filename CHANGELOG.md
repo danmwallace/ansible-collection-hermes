@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-22
+
 ### Fixed
 
 - `hermes_native`: strips `API_SERVER_*` lines from the hermes user's `~/.env`. Hermes loads that file too and its values win over `/etc/hermes-agent/env`, so on ai-master (2026-11-14) a stale `API_SERVER_KEY` there kept the old key working after a rotation, without any sign. The rest of `~/.env` is kept; the edit runs as the hermes user (a planted symlink can't redirect a root write) and restarts the agent when it changes. The `profiles` Molecule scenario plants stale lines and checks they're gone.
+
+### Changed
+
+- hermes-agent v1.0.5 → v1.0.8 (#81): `hermes_native_repo_version`, `hermes_image_tag` and `hermes_gateway_image_tag`. Verified in `hermes_native` on hypr-test (Fedora 45) together with the fix above: both services active, the API answers the configured key and refuses a stale one, and a second run changes nothing. The container roles were not run against v1.0.8.
+- `claude_code`: Claude Code 2.1.348 → 2.1.353 (#80).
+- CI: `actions/setup-python` v7 (#74).
 
 ## [1.17.0] - 2026-12-21
 

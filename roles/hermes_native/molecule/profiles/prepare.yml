@@ -32,3 +32,16 @@
         owner: hermes
         group: hermes
         mode: "0600"
+
+    # Left over from a hand setup: these API_SERVER_* lines override the role's
+    # /etc/hermes-agent/env, so a rotated key would be silently ignored.
+    - name: Ensure the home .env holds stale API server settings
+      ansible.builtin.copy:
+        dest: /home/hermes/.env
+        content: |
+          API_SERVER_KEY=stale-key-from-before-rotation
+          API_SERVER_PORT=1
+          OTHER=keep
+        owner: hermes
+        group: hermes
+        mode: "0600"

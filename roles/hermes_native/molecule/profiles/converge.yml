@@ -15,3 +15,10 @@
               approvals:
                 mode: manual
             api_server_key: molecule-key-0123456789abcdef  # molecule-test-only: fake value, not a real credential
+
+    - name: Apply the home .env tasks of hermes_native
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes_native
+        tasks_from: home_env.yml
+      vars:
+        hermes_native_user: hermes

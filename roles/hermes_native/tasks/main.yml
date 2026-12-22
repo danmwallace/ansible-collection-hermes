@@ -39,6 +39,9 @@
 - name: Label the agent executables for systemd under SELinux
   ansible.builtin.import_tasks: selinux.yml
 
+- name: Keep ~/.env from overriding the API server settings
+  ansible.builtin.import_tasks: home_env.yml
+
 - name: Configure systemd service
   ansible.builtin.import_tasks: service.yml
 

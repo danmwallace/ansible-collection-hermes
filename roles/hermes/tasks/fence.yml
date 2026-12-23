@@ -7,13 +7,15 @@
     state: present
   become: true
 
+# 0700 is what Fedora's nftables-services ships; matching it keeps the role from
+# loosening an existing directory.
 - name: Ensure /etc/nftables exists
   ansible.builtin.file:
     path: /etc/nftables
     state: directory
     owner: root
     group: root
-    mode: "0755"
+    mode: "0700"
   become: true
 
 - name: Render the hermes fence rules

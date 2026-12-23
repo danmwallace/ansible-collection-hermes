@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-23
+
 ### Added
 
 - `hermes` (quadlet mode): `hermes_network_fence_enabled` (default `false`) fences the container off from the LAN. It gets its own network (`hermes.network`, shared only with Traefik, fixed address, IPv6 off), and host nftables tables of its own (`inet` and `bridge` `hermes_fence`) let it start connections only to public IPv4 addresses and to DNS on the network gateway. That rules out the host's own ports and any private, link-local, CGNAT or metadata address, and rules out connecting to Traefik directly to reach other routed sites. `hermes-fence.service` loads the rules and `hermes.service` requires it; `hermes-fence-check.timer` stops hermes within a minute if a table disappears. Turning it off moves hermes back and removes the units, tables and network. Traefik joins with `traefik_extra_networks` in danmwallace.podman 0.9.0. The new `fence` scenario tests the rules from inside the real units, with a Traefik stand-in and a fake LAN host.

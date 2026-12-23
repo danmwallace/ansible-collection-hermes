@@ -1,0 +1,17 @@
+# Managed by Ansible - danmwallace.hermes
+# Loads the hermes network fence. hermes.service requires this unit, so hermes
+# doesn't run without the rules, and stopping this unit stops hermes.
+[Unit]
+Description=Network fence for the hermes container
+Before=hermes.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables/hermes-fence.nft
+ExecReload=/usr/sbin/nft -f /etc/nftables/hermes-fence.nft
+ExecStop=-/usr/sbin/nft delete table inet hermes_fence
+ExecStop=-/usr/sbin/nft delete table bridge hermes_fence
+
+[Install]
+WantedBy=multi-user.target

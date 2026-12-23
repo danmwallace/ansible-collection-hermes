@@ -1,0 +1,358 @@
+---
+# Probes run from two containers on the hermes bridge: the hermes stand-in
+# (10.89.10.2, fenced) and a Traefik stand-in (not fenced). Every target is
+# shown reachable from the Traefik stand-in first, so a blocked probe from hermes
+# is the fence at work, not a missing listener.
+- name: Set up the probe targets
+  hosts: all
+  gather_facts: true
+  tasks:
+    # Quadlet units, as Traefik runs on ai01: a plain `podman run` in this
+    # instance can't reach systemd's bus for its cgroup.
+    - name: Ensure the probe containers' Quadlet units exist
+      ansible.builtin.copy:
+        dest: "/etc/containers/systemd/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: "0644"
+      loop:
+        - name: traefik-standin.container
+          content: |
+            [Container]
+            Image=docker.io/library/busybox:1.37
+            ContainerName=traefik-standin
+            Exec=httpd -f -p 80
+            Network=hermes.network
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Ensure the probe containers run
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        daemon_reload: true
+      loop: [traefik-standin.service]
+
+    # A LAN host for routed traffic: a process in its own network namespace
+    # behind a veth pair, answering on 192.168.77.2:8077. (A container on a
+    # second Podman network won't do: netavark itself drops traffic between
+    # Podman networks. `ip netns add` won't do in a rootless instance: it has
+    # to mount /sys.)
+    - name: Ensure iproute is installed for the fake LAN host
+      ansible.builtin.package:
+        name: iproute
+        state: present
+
+    - name: Ensure the fake LAN host's namespace is held open
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=fence-lan, unshare, --net, sleep, infinity]
+        creates: /run/systemd/transient/fence-lan.service
+
+    - name: Read the namespace holder's PID
+      ansible.builtin.command:
+        argv: [systemctl, show, fence-lan.service, --property=MainPID, --value]
+      register: _hermes_fence_lan_pid
+      changed_when: false
+      retries: 10
+      delay: 1
+      until: _hermes_fence_lan_pid.stdout not in ['', '0']
+
+    - name: Ensure the fake LAN host is wired at 192.168.77.2
+      ansible.builtin.shell: |
+        set -e
+        pid={{ _hermes_fence_lan_pid.stdout }}
+        ip link add lan-host type veth peer name lan-peer
+        ip link set lan-peer netns "$pid"
+        ip addr add 192.168.77.1/24 dev lan-host
+        ip link set lan-host up
+        nsenter -t "$pid" -n ip addr add 192.168.77.2/24 dev lan-peer
+        nsenter -t "$pid" -n ip link set lan-peer up
+        nsenter -t "$pid" -n ip link set lo up
+        nsenter -t "$pid" -n ip route add default via 192.168.77.1
+      args:
+        creates: /sys/class/net/lan-host
+
+    - name: Ensure a listener runs on the fake LAN host
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=fence-lan-listener, nsenter, -t, "{{ _hermes_fence_lan_pid.stdout }}", -n, python3, -m, http.server, "8077"]
+        creates: /run/systemd/transient/fence-lan-listener.service
+
+    - name: Ensure a listener runs on the instance itself
+      ansible.builtin.command:
+        argv: [systemd-run, --unit=fence-probe-listener, python3, -m, http.server, "8099"]
+        creates: /run/systemd/transient/fence-probe-listener.service
+
+    - name: Wait for the instance and LAN listeners
+      ansible.builtin.wait_for:
+        host: "{{ item.host }}"
+        port: "{{ item.port }}"
+        timeout: 30
+      loop:
+        - {host: 127.0.0.1, port: 8099}
+        - {host: 192.168.77.2, port: 8077}
+
+    - name: Read the Traefik stand-in's address
+      ansible.builtin.command:
+        argv: [podman, inspect, traefik-standin]
+      register: _hermes_fence_traefik_address
+      changed_when: false
+
+    - name: Record the probe targets
+      ansible.builtin.set_fact:
+        hermes_fence_lan_ip: 192.168.77.2
+        hermes_fence_traefik_ip: "{{ (_hermes_fence_traefik_address.stdout | from_json)[0].NetworkSettings.Networks['systemd-hermes'].IPAddress }}"
+        # A host address off the hermes bridge, standing in for ai01's LAN
+        # address: both go through the input chain.
+        hermes_fence_instance_ip: 192.168.77.1
+
+- name: Check the network and the container's place on it
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read hermes.network and hermes.container
+      ansible.builtin.slurp:
+        src: "/etc/containers/systemd/{{ item }}"
+      loop: [hermes.network, hermes.container]
+      register: _hermes_fence_units
+
+    - name: Read the container's networks
+      ansible.builtin.command:
+        argv: [podman, inspect, hermes]
+      register: _hermes_fence_networks
+      changed_when: false
+
+    - name: Read the container's IPv6 addresses
+      ansible.builtin.command:
+        argv: [podman, exec, hermes, ip, -6, addr]
+      register: _hermes_fence_ipv6
+      changed_when: false
+
+    - name: Assert the network, the fixed address, the fence dependency and no IPv6
+      vars:
+        network_unit: "{{ _hermes_fence_units.results[0].content | b64decode }}"
+        container_unit: "{{ _hermes_fence_units.results[1].content | b64decode }}"
+        networks: "{{ (_hermes_fence_networks.stdout | from_json)[0].NetworkSettings.Networks }}"
+      ansible.builtin.assert:
+        that:
+          - "'Subnet=10.89.10.0/24' in network_unit.splitlines()"
+          - "'Gateway=10.89.10.1' in network_unit.splitlines()"
+          - "'InterfaceName=hermes0' in network_unit.splitlines()"
+          - "'IPv6=false' in network_unit.splitlines()"
+          - "'Options=metric=1000' in network_unit.splitlines()"
+          - "'Network=hermes.network' in container_unit.splitlines()"
+          - "'Requires=hermes-fence.service' in container_unit.splitlines()"
+          - networks.keys() | list == ['systemd-hermes']
+          - networks['systemd-hermes'].IPAddress == '10.89.10.2'
+          - "'inet6' not in (_hermes_fence_ipv6.stdout | regex_replace('inet6 ::1/128', ''))"
+
+- name: Probe from both stand-ins
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Probe each target
+      ansible.builtin.include_tasks: tasks/probe.yml
+      loop: "{{ ['traefik-standin', 'hermes'] | product(targets) | list }}"
+      loop_control:
+        label: "{{ item.0 }} -> {{ item.1.ip }}:{{ item.1.port }}"
+      vars:
+        probe_from: "{{ item.0 }}"
+        probe_ip: "{{ item.1.ip }}"
+        probe_port: "{{ item.1.port }}"
+        targets:
+          - {ip: "{{ hermes_fence_lan_ip }}", port: 8077}
+          - {ip: "{{ hermes_fence_instance_ip }}", port: 8099}
+          - {ip: 10.89.10.1, port: 8099}
+          - {ip: "{{ hermes_fence_traefik_ip }}", port: 80}
+          - {ip: 10.89.10.2, port: 8642}
+
+    - name: Resolve the Traefik stand-in through the network's DNS from hermes
+      ansible.builtin.command:
+        argv: [podman, exec, hermes, nslookup, traefik-standin, 10.89.10.1]
+      register: _hermes_fence_dns
+      changed_when: false
+      failed_when: false
+
+    - name: Show the probe results
+      ansible.builtin.debug:
+        var: hermes_fence_probes
+
+    # The Traefik stand-in can't probe itself and hermes can't probe itself in a
+    # way that tells anything, so those two pairs are left out of the checks.
+    - name: Assert unfenced reach from the Traefik stand-in and none from hermes but DNS
+      ansible.builtin.assert:
+        that:
+          - ('traefik-standin -> ' ~ hermes_fence_lan_ip ~ ':8077 = open') in hermes_fence_probes
+          - ('traefik-standin -> ' ~ hermes_fence_instance_ip ~ ':8099 = open') in hermes_fence_probes
+          - "'traefik-standin -> 10.89.10.1:8099 = open' in hermes_fence_probes"
+          - "'traefik-standin -> 10.89.10.2:8642 = open' in hermes_fence_probes"
+          - ('hermes -> ' ~ hermes_fence_lan_ip ~ ':8077 = blocked') in hermes_fence_probes
+          - ('hermes -> ' ~ hermes_fence_instance_ip ~ ':8099 = blocked') in hermes_fence_probes
+          - "'hermes -> 10.89.10.1:8099 = blocked' in hermes_fence_probes"
+          - ('hermes -> ' ~ hermes_fence_traefik_ip ~ ':80 = blocked') in hermes_fence_probes
+          - _hermes_fence_dns.rc == 0
+          - hermes_fence_traefik_ip in _hermes_fence_dns.stdout
+
+- name: Check hermes can't run without the fence
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stop the fence
+      ansible.builtin.systemd_service:
+        name: hermes-fence.service
+        state: stopped
+
+    - name: Read whether hermes still runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, hermes.service]
+      register: _hermes_fence_after_stop
+      changed_when: false
+      failed_when: false
+
+    - name: Start hermes again
+      ansible.builtin.systemd_service:
+        name: hermes.service
+        state: started
+
+    - name: Read both services and the tables
+      ansible.builtin.command:
+        argv: [sh, -c, "systemctl is-active hermes-fence.service hermes.service; nft list tables"]
+      register: _hermes_fence_after_start
+      changed_when: false
+
+    - name: Assert stopping the fence stopped hermes and starting hermes brought the fence back
+      ansible.builtin.assert:
+        that:
+          - _hermes_fence_after_stop.stdout != 'active'
+          - _hermes_fence_after_start.stdout_lines[:2] == ['active', 'active']
+          - "'table inet hermes_fence' in _hermes_fence_after_start.stdout"
+          - "'table bridge hermes_fence' in _hermes_fence_after_start.stdout"
+
+- name: Check the watchdog stops hermes when a table goes missing
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Delete the inet table by hand
+      ansible.builtin.command:
+        argv: [nft, delete, table, inet, hermes_fence]
+      changed_when: true
+
+    - name: Run the watchdog check now
+      ansible.builtin.systemd_service:
+        name: hermes-fence-check.service
+        state: started
+
+    - name: Read whether hermes still runs
+      ansible.builtin.command:
+        argv: [systemctl, is-active, hermes.service]
+      register: _hermes_fence_after_check
+      changed_when: false
+      failed_when: false
+
+    - name: Start hermes again
+      ansible.builtin.systemd_service:
+        name: hermes.service
+        state: started
+
+    - name: Read the tables
+      ansible.builtin.command:
+        argv: [nft, list, tables]
+      register: _hermes_fence_tables_back
+      changed_when: false
+
+    - name: Assert the watchdog stopped hermes and a start restored the fence
+      ansible.builtin.assert:
+        that:
+          - _hermes_fence_after_check.stdout != 'active'
+          - "'table inet hermes_fence' in _hermes_fence_tables_back.stdout"
+
+- name: Change the blocked list
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Read the start count before
+      ansible.builtin.command:
+        argv: [cat, /opt/hermes/data/starts.log]
+      register: _hermes_fence_starts_before
+      changed_when: false
+
+    - name: Load the role defaults for the blocked list
+      ansible.builtin.include_vars:
+        file: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/defaults/main.yml"
+        name: hermes_fence_role_defaults
+
+    - name: Apply hermes role with one more blocked range
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_network_fence_blocked: "{{ hermes_fence_role_defaults.hermes_network_fence_blocked + ['192.88.99.0/24'] }}"
+
+- name: Check the fence reloaded without restarting hermes
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the start count after, the table and the hermes state
+      ansible.builtin.command:
+        argv: [sh, -c, "cat /opt/hermes/data/starts.log | wc -l; systemctl is-active hermes.service; nft list table inet hermes_fence"]
+      register: _hermes_fence_after_reload
+      changed_when: false
+
+    - name: Assert the new range is loaded and hermes kept running
+      ansible.builtin.assert:
+        that:
+          - _hermes_fence_after_reload.stdout_lines[0] | int == _hermes_fence_starts_before.stdout_lines | length
+          - _hermes_fence_after_reload.stdout_lines[1] == 'active'
+          - "'192.88.99.0/24' in _hermes_fence_after_reload.stdout"
+
+# Rollback order: Traefik leaves the network first, then the role removes it.
+- name: Turn the fence off
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Stop the Traefik stand-in
+      ansible.builtin.systemd_service:
+        name: traefik-standin.service
+        state: stopped
+
+    - name: Remove the Traefik stand-in's unit, as Traefik drops hermes.network
+      ansible.builtin.file:
+        path: /etc/containers/systemd/traefik-standin.container
+        state: absent
+
+    - name: Apply hermes role with the fence off
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_network_fence_enabled: false
+
+- name: Check the fence is gone and hermes runs without it
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Look for the fence files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/containers/systemd/hermes.network
+        - /etc/systemd/system/hermes-fence.service
+        - /etc/systemd/system/hermes-fence-check.service
+        - /etc/systemd/system/hermes-fence-check.timer
+        - /etc/nftables/hermes-fence.nft
+        - /usr/local/libexec/hermes-fence-check
+      register: _hermes_fence_files
+
+    - name: Read hermes's state, its networks, the tables and the network list
+      ansible.builtin.command:
+        argv: [sh, -c, "systemctl is-active hermes.service; podman inspect hermes; nft list tables; podman network ls"]
+      register: _hermes_fence_off
+      changed_when: false
+
+    - name: Assert nothing of the fence is left
+      ansible.builtin.assert:
+        that:
+          - _hermes_fence_files.results | selectattr('stat.exists') | list == []
+          - _hermes_fence_off.stdout_lines[0] == 'active'
+          - "'systemd-hermes' not in _hermes_fence_off.stdout"
+          - "'hermes_fence' not in _hermes_fence_off.stdout"

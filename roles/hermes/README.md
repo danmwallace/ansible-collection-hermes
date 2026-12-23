@@ -50,6 +50,13 @@ The dashboard is accessible at `hermes-<inventory_hostname>.<hermes_domain>` and
 | `hermes_config_extra` | dict | no | `{}` | Dict merged recursively into the live `config.yaml` after `hermes_default_model`. Removing a key here does not remove it from the host. See **config.yaml**. |
 | `hermes_pull_policy` | str | no | `missing` | Image pull policy for `docker_compose_v2` (`always`, `missing`, `never`, `build`). |
 | `hermes_skip_compose` | bool | no | `false` | Skip the `docker_compose_v2` deploy task and its handler. Set `true` in Molecule/CI environments without Docker access. |
+| `hermes_network_fence_enabled` | bool | no | `false` | `quadlet` mode only. Put hermes on its own network and load host nftables rules so it can start connections only to public addresses (see **Network fence**). |
+| `hermes_network_subnet` | str | no | `10.89.10.0/24` | Subnet of `hermes.network`. |
+| `hermes_network_gateway` | str | no | `10.89.10.1` | Gateway of `hermes.network`, where Podman's DNS answers. |
+| `hermes_network_ip` | str | no | `10.89.10.2` | Fixed address of the container on `hermes.network`; the fence rules match it. |
+| `hermes_network_interface` | str | no | `hermes0` | Bridge name of `hermes.network`; the fence rules match it. |
+| `hermes_network_fence_log` | bool | no | `true` | Log dropped packets, at most 10 a minute per rule, with the prefix `hermes-fence: `. |
+| `hermes_network_fence_blocked` | list | no | private, link-local, CGNAT, loopback, documentation, multicast, reserved | IPv4 ranges hermes may not start connections to. Ranges must not overlap. IPv6 is dropped outright. |
 
 *Required conditionally — see description.
 
@@ -86,6 +93,27 @@ None declared in `meta/main.yml`. In practice the target host needs Docker insta
 A change to `data/.env`, `config.yaml` or (in `quadlet` mode) the Quadlet unit notifies `Restart hermes`, which restarts hermes once at the end of the play however many of them changed: `systemctl restart hermes.service` in `quadlet` mode, a compose restart in `docker` mode (skipped when `hermes_skip_compose: true`). Hermes reads `data/.env` only at start, so without the restart a changed value would sit on disk unused. A `docker-compose.yml` change restarts only the compose project, since nothing else reads it. In `quadlet` mode the restart is skipped when `hermes.service` wasn't running before the run (first deploy, or it had stopped): the role's start already picked up every change.
 
 The `quadlet` Molecule scenario (`molecule test -s quadlet`; needs Podman that can run a privileged container booting systemd, rootless works) runs the unit for real and checks that a no-op run doesn't restart hermes and that each kind of change restarts it exactly once with the new value. It also checks that no secret value appears in the unit or the generated service, that `API_SERVER_KEY` (held only by its Podman secret) reaches the process and that rotating it restarts hermes once, and that a stale `docker-compose.yml` is removed.
+
+## Network fence
+
+For an agent that reads untrusted input (email, web pages), `hermes_network_fence_enabled: true` keeps what a prompt injection can reach to the container itself plus the public internet. In `quadlet` mode the role then:
+
+1. Renders `hermes.network` (`hermes_network_subnet`, bridge `hermes_network_interface`, IPv4 only, route metric 1000) and puts the container on it at `hermes_network_ip`, with IPv6 switched off inside the container.
+2. Loads `/etc/nftables/hermes-fence.nft` (validated with `nft -c`) through `hermes-fence.service`, which `hermes.service` requires: no fence, no hermes. Two tables of its own:
+   - `inet hermes_fence`: hermes may not start connections to `hermes_network_fence_blocked` or any IPv6 address (forward), nor to the host itself except DNS to the gateway (input). This covers the host's LAN address and its published ports.
+   - `bridge hermes_fence`: inside the bridge, hermes may not open TCP connections or send UDP to the other members. Without it, hermes could connect straight to Traefik and have it proxy to any routed site.
+3. Starts `hermes-fence-check.timer`, which stops hermes within a minute if either table disappears (`nft flush ruleset`, an `nftables.service` restart) while the fence unit still counts as active.
+
+A changed blocked list reloads the tables in one transaction without restarting hermes. The tables are separate from firewalld's and netavark's, and a drop in any table is final, so a firewalld zone that trusts Podman subnets can't undo it.
+
+Traefik has to join `hermes.network` to reach the dashboard and API: with `danmwallace.podman.traefik`, set `traefik_extra_networks: [hermes.network]`. Order matters, because Traefik's unit naming a network that doesn't exist stops Traefik from starting:
+
+- **Enabling:** apply this role first (it creates the network and moves hermes), then Traefik. The dashboard and API are unreachable in between.
+- **Disabling:** remove the network from Traefik's list and apply Traefik first, then this role with the fence off. It moves hermes back, removes the fence units and tables, then `hermes.network` and the `systemd-hermes` network.
+
+The fence is about addresses, not names. A public address that leads back into your network (a router port-forward with hairpin NAT, a tunnel to an internal service) is reachable through it.
+
+The `fence` Molecule scenario runs the real units in the same instance as `quadlet`, with a Traefik stand-in on the bridge and a fake LAN host behind a veth pair. It checks that the stand-in reaches every target and hermes reaches none but DNS. It also checks that stopping the fence stops hermes, that the watchdog stops hermes when a table goes, that a blocked-list change reloads without a restart, and that turning the fence off removes all of it.
 
 ## config.yaml
 

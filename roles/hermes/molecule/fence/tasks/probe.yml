@@ -1,0 +1,18 @@
+---
+# Opens a TCP connection from inside a container on the instance and records
+# whether it connected: probe_from, probe_ip, probe_port in; the result is
+# appended to hermes_fence_probes as "<from> -> <ip>:<port> = open|blocked".
+- name: Probe a target from a container on the instance
+  ansible.builtin.command:
+    argv: [podman, exec, "{{ probe_from }}", nc, -w, "3", "{{ probe_ip }}", "{{ probe_port }}"]
+    stdin: ""
+  register: _hermes_fence_probe
+  changed_when: false
+  failed_when: false
+
+- name: Record the probe result
+  ansible.builtin.set_fact:
+    hermes_fence_probes: >-
+      {{ hermes_fence_probes | default([])
+         + [probe_from ~ ' -> ' ~ probe_ip ~ ':' ~ probe_port ~ ' = '
+            ~ ('open' if _hermes_fence_probe.rc == 0 else 'blocked')] }}

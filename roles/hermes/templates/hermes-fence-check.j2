@@ -1,0 +1,13 @@
+#!/bin/bash
+# Managed by Ansible - danmwallace.hermes
+# Stops hermes if a fence table has gone (nft flush ruleset, nftables.service
+# restart) while the fence unit still counts as active. Stopping the fence unit
+# stops hermes through Requires=; `systemctl start hermes` loads the fence again.
+set -u
+systemctl is-active --quiet hermes-fence.service || exit 0
+if nft list table inet hermes_fence >/dev/null 2>&1 \
+    && nft list table bridge hermes_fence >/dev/null 2>&1; then
+    exit 0
+fi
+echo "hermes-fence: table missing, stopping hermes" >&2
+systemctl stop hermes-fence.service

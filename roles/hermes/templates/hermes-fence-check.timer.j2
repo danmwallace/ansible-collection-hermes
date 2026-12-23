@@ -1,0 +1,11 @@
+# Managed by Ansible - danmwallace.hermes
+[Unit]
+Description=Check the hermes network fence every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

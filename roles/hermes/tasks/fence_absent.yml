@@ -1,0 +1,59 @@
+---
+# Removes a fence an earlier run put in place. Quiet on hosts that never had one.
+# Traefik must have left hermes.network first, or the network removal fails.
+- name: Look for an earlier network fence
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ hermes_quadlet_dir }}/hermes.network"
+    - /etc/systemd/system/hermes-fence.service
+  register: _hermes_fence_leftovers
+  become: true
+
+- name: Remove the network fence
+  when: _hermes_fence_leftovers.results | selectattr('stat.exists') | list | length > 0
+  become: true
+  block:
+    # The unit above no longer names hermes.network, but the running container
+    # is still on it until it restarts. The restart handler skips its own
+    # restart when this one ran.
+    - name: Restart hermes now so it leaves hermes.network
+      ansible.builtin.systemd_service:
+        name: hermes.service
+        state: restarted
+        daemon_reload: true
+      register: _hermes_fence_moved
+
+    - name: Stop and disable the watchdog and the fence
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop:
+        - hermes-fence-check.timer
+        - hermes-fence.service
+      register: _hermes_fence_stop
+      failed_when:
+        - _hermes_fence_stop is failed
+        - "'Could not find the requested service' not in (_hermes_fence_stop.msg | default(''))"
+
+    - name: Remove the fence files and hermes.network
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ hermes_quadlet_dir }}/hermes.network"
+        - /etc/systemd/system/hermes-fence.service
+        - /etc/systemd/system/hermes-fence-check.service
+        - /etc/systemd/system/hermes-fence-check.timer
+        - /etc/nftables/hermes-fence.nft
+        - /usr/local/libexec/hermes-fence-check
+
+    - name: Reload systemd after removing the units
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+
+    - name: Remove the hermes Podman network
+      containers.podman.podman_network:
+        name: systemd-hermes
+        state: absent

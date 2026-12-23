@@ -1,0 +1,7 @@
+# Managed by Ansible - danmwallace.hermes
+[Unit]
+Description=Stop hermes if its network fence is missing
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/hermes-fence-check

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-23
+
 ### Security
 
 - `hermes` (quadlet mode): the dashboard password, API server key, Anthropic and OpenAI keys and Discord bot token reach the container as Podman secrets (`Secret=<name>,type=env,target=<VAR>`, created with `containers.podman.podman_secret`, `no_log`) instead of `Environment=` lines. `/etc/containers/systemd/hermes.container` is mode 0644 and systemd's generated service under `/run/systemd/generator/` is world-readable too, so every local user could read them (seen on ai01, 2026-11-06). A changed value recreates its secret and restarts hermes once. `docker-compose.yml` is no longer rendered in quadlet mode, and one left by an older version is removed: nothing reads it there and it held every secret. The `quadlet` scenario checks that no secret value is in the unit or the generated service, that `API_SERVER_KEY` (held only by its secret) reaches the process, that rotating it restarts hermes exactly once, and that a stale compose file is removed. Its stand-in image now builds with `TMPDIR` on the storage volume, since nested Podman can't mount buildah's context overlay on the instance's overlay root.

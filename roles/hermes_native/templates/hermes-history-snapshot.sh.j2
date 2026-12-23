@@ -10,9 +10,9 @@ export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
 cd /home/{{ hermes_native_user }}
 
-# A path whose parent is a symlink would make git refuse the whole add, so
-# profile folders that are links are skipped. A memories/ or skills/ that is
-# itself a link is added as a link, never followed.
+# A path whose parent is a symlink would be followed by tar, so profile folders
+# that are links are skipped. A memories/ or skills/ that is itself a link is
+# archived as a link, never followed.
 paths=()
 for sub in memories skills; do
     [[ -e $sub || -L $sub ]] && paths+=("$sub")
@@ -25,25 +25,27 @@ for profile in profiles/*/; do
     done
 done
 
-# --force so a .gitignore the agent drops inside skills/ can't hide files.
-# Left out: locks and caches; .usage.json, which Hermes rewrites whenever a
+# git never runs over the agent's files: they're copied into a root-owned tree
+# first, without any .git, so a repository the agent makes inside skills/ can't
+# hide its files behind a commit id or have git read its config as root. Also
+# left out: locks and caches; .usage.json, which Hermes rewrites whenever a
 # skill is used; and .curator_backups/, the curator's own tarballs of skills/.
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
 if [[ -n ${paths[*]:-} ]]; then
-    git add --all --force -- "${paths[@]}" \
-        ':(exclude,glob)**/*.lock' ':(exclude,glob)**/__pycache__/**' \
-        ':(exclude,glob)**/skills/.usage.json' ':(exclude,glob)**/skills/.curator_backups/**'
+    tar --create --file=- --exclude=.git --exclude='*.lock' --exclude=__pycache__ \
+        --exclude=.usage.json --exclude=.curator_backups -- "${paths[@]}" \
+        | tar --extract --file=- --directory="$tree" --no-same-owner
 fi
-# Tracked files under folders that are gone now.
-git add --update
+export GIT_WORK_TREE=$tree
+cd "$tree"
+
+# --force so a .gitignore the agent drops inside skills/ can't hide files;
+# --all also records what is gone.
+git add --all --force .
 
 if git diff --cached --quiet; then
     exit 0
 fi
 stat=$(git diff --cached --shortstat)
 git commit --quiet --no-verify -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)" -m "$stat"
-
-# A folder holding its own .git is stored as a bare commit id, its files unseen.
-if git ls-files --stage | grep -q '^160000'; then
-    echo "warning: nested git repositories recorded as links only:" >&2
-    git ls-files --stage | awk '$1 == "160000" {print "  " $4}' >&2
-fi

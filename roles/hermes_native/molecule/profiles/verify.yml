@@ -203,6 +203,7 @@
       - skills/demo/SKILL.md
       - skills/hidden.md
       - skills/leak
+      - skills/nested/inner.md
   tasks:
     - name: Read the timer state
       ansible.builtin.command:
@@ -258,6 +259,16 @@
           # linked profile folder is skipped, never followed.
           - hermes_native_verify_files.stdout_lines | select('match', 'profiles/desktop') | list == []
         fail_msg: "files {{ hermes_native_verify_files.stdout_lines }}, link {{ hermes_native_verify_link.stdout }}"
+
+    - name: Look for the nested repository's hook having run
+      ansible.builtin.stat:
+        path: /var/lib/hermes-history/pwned
+      register: hermes_native_verify_pwned
+
+    - name: Check the nested repository's config never ran
+      ansible.builtin.assert:
+        that: not hermes_native_verify_pwned.stat.exists
+        fail_msg: a hook from a repository the agent controls ran as root
 
     - name: Take a snapshot with nothing changed
       ansible.builtin.command:

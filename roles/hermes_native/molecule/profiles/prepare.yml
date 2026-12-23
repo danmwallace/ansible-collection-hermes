@@ -94,3 +94,26 @@
         group: hermes
         force: true
         follow: false
+
+    # The agent makes a skill folder its own git repository: a root git run over
+    # it would record a bare commit id (hiding the files) and could read its
+    # config, which here carries a hook that must never run as root.
+    - name: Ensure a nested repository exists inside skills
+      ansible.builtin.command:
+        argv: [git, init, --quiet, /home/hermes/skills/nested]
+        creates: /home/hermes/skills/nested/.git
+      become: true
+      become_user: hermes
+
+    - name: Ensure the nested repository holds a file and a hook
+      ansible.builtin.copy:
+        dest: "/home/hermes/skills/nested/{{ item.path }}"
+        content: "{{ item.content }}"
+        owner: hermes
+        group: hermes
+        mode: "0600"
+      loop:
+        - { path: inner.md, content: "nested v1\n" }
+        - { path: .git/config, content: "[core]\n  repositoryformatversion = 0\n  fsmonitor = touch /var/lib/hermes-history/pwned\n" }
+      loop_control:
+        label: "{{ item.path }}"

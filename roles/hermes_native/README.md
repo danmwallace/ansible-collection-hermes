@@ -22,7 +22,7 @@ auth boundary, and the API server requires its key on any non-loopback bind).
 - Fedora Server (the role installs Fedora-specific packages via `dnf`)
 - On bootc/rpm-ostree hosts (`/run/ostree-booted` present) the role skips its dnf and
   yum-repo tasks; the image must already provide git, make, jq, yq, ripgrep, python3,
-  python3-pip, curl, nodejs, npm and gh.
+  python3-pip, curl, nodejs, npm, tar and gh.
 - `become: true` on the play — most tasks require root to write system files
 - A running Traefik instance with a `cloudflare` cert resolver and the `conf.d/` directory
   provider configured (e.g. from `danmwallace.podman.traefik`) when
@@ -133,18 +133,20 @@ env file, config.yaml, or the respective systemd unit changes.
 
 - **Memory and skills history**: the agent's `MEMORY.md`, `USER.md` and skills are standing
   instructions loaded into later sessions, so a change to them is worth seeing.
-  `hermes-history.service` (root, run by the timer) reads the agent's home in place and commits
-  `memories/` and `skills/` of the default profile and of every folder under `profiles/` into
-  `hermes_native_history_dir`, which the hermes user can neither read nor write. Read it with
-  `sudo git --git-dir=/var/lib/hermes-history log -p`. Paths are added with `--force`, so an
-  ignore file the agent writes can't hide anything; symlinks are stored as links, never
-  followed; a profile folder that is itself a symlink is skipped; `*.lock`, `__pycache__`,
-  `skills/.usage.json` (rewritten whenever a skill is used) and `skills/.curator_backups/`
-  (the curator's own tarballs) are left out. The unit keeps only `CAP_DAC_READ_SEARCH` and can write nothing but the
-  repository. Limits: the history is only out of the agent's reach while the agent has no
-  root (sudo for `podman`, `docker` or `systemctl` amounts to root), so back the repository up
-  off the host; and a folder holding its own `.git` is recorded as a bare commit id (the
-  snapshot logs a warning when that happens).
+  `hermes-history.service` (root, run by the timer) copies `memories/` and `skills/` of the
+  default profile and of every folder under `profiles/` into a root-owned scratch tree and
+  commits that into `hermes_native_history_dir`, which the hermes user can neither read nor
+  write. Read it with `sudo git --git-dir=/var/lib/hermes-history log -p`. git never runs
+  over the agent's own files: the copy leaves out every `.git`, so a repository the agent
+  makes inside `skills/` can't hide its files behind a commit id or have its config read by a
+  root git. Paths are added with `--force`, so an ignore file the agent writes can't hide
+  anything; symlinks are stored as links, never followed; a profile folder that is itself a
+  symlink is skipped; `*.lock`, `__pycache__`, `skills/.usage.json` (rewritten whenever a
+  skill is used) and `skills/.curator_backups/` (the curator's own tarballs) are left out.
+  The unit keeps only `CAP_DAC_READ_SEARCH` and can write nothing but the repository and its
+  private `/tmp`. Limit: the history is only out of the agent's reach while the agent has no
+  root (sudo for `podman`, `docker` or `systemctl` amounts to root), so back the repository
+  up off the host.
 
 - **One process per Discord bot token**: when `hermes_native_discord_bot_token` is set, the
   native agent is the bot's gateway connection. Do not give the same token to `hermes_gateway`

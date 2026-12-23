@@ -32,9 +32,23 @@
   when:
     - hermes_deploy_mode == 'quadlet'
     - (_hermes_quadlet_start.status.ActiveState | default('active')) == 'active'
+    - not (_hermes_fence_moved | default({}) is changed)
   tags:
     - molecule-notest
   register: _hermes_quadlet_restart
   failed_when:
     - _hermes_quadlet_restart is failed
     - "'Could not find the requested service' not in (_hermes_quadlet_restart.msg | default(''))"
+
+# A reload replaces both fence tables in one transaction; a restart would stop
+# the fence and, through Requires=, hermes with it.
+- name: Reload hermes fence
+  ansible.builtin.systemd_service:
+    name: hermes-fence.service
+    state: reloaded
+  become: true
+  when: hermes_deploy_mode == 'quadlet' and hermes_network_fence_enabled
+  register: _hermes_fence_reload
+  failed_when:
+    - _hermes_fence_reload is failed
+    - not (ansible_check_mode and 'Could not find the requested service' in (_hermes_fence_reload.msg | default('')))

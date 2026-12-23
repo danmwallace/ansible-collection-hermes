@@ -190,6 +190,40 @@ argument_specs:
         type: str
         default: /etc/containers/systemd
         description: Directory where Quadlet container unit files are written (quadlet mode only).
+      hermes_network_fence_enabled:
+        type: bool
+        default: false
+        description:
+          - Quadlet mode only. Put the container on its own network (hermes.network) and load host nftables rules.
+          - The rules let it start connections only to public addresses and to DNS on the network gateway.
+          - Traefik must join hermes.network (traefik_extra_networks in danmwallace.podman.traefik).
+          - Apply this role before Traefik when enabling, and Traefik first when disabling.
+      hermes_network_subnet:
+        type: str
+        default: 10.89.10.0/24
+        description: Subnet of hermes.network.
+      hermes_network_gateway:
+        type: str
+        default: 10.89.10.1
+        description: Gateway address of hermes.network, where aardvark-dns answers.
+      hermes_network_ip:
+        type: str
+        default: 10.89.10.2
+        description: Fixed address of the hermes container on hermes.network; the fence rules match it.
+      hermes_network_interface:
+        type: str
+        default: hermes0
+        description: Bridge interface name of hermes.network; the fence rules match it.
+      hermes_network_fence_log:
+        type: bool
+        default: true
+        description: 'Log dropped packets, rate-limited, with the prefix "hermes-fence: ".'
+      hermes_network_fence_blocked:
+        type: list
+        elements: str
+        description:
+          - IPv4 ranges hermes may not start connections to. Ranges must not overlap.
+          - Defaults to private, link-local, CGNAT, loopback, documentation, multicast and reserved ranges.
       hermes_skip_compose:
         type: bool
         default: false

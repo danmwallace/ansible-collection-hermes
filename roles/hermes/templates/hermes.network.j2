@@ -1,0 +1,11 @@
+# Managed by Ansible - danmwallace.hermes
+# hermes's own network, shared only with Traefik. The fence rules in
+# /etc/nftables/hermes-fence.nft match its bridge name and hermes's address.
+[Network]
+Subnet={{ hermes_network_subnet }}
+Gateway={{ hermes_network_gateway }}
+InterfaceName={{ hermes_network_interface }}
+IPv6=false
+# Higher than proxy_network's 100: a container on both (Traefik) keeps its
+# default route there, so its own traffic never leaves through the fence.
+Options=metric=1000

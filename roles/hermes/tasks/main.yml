@@ -16,6 +16,12 @@
     that: hermes_anthropic_api_key | length > 0
     fail_msg: "hermes_anthropic_api_key must be set (supply from vault)"
 
+- name: Assert the network fence is used only in quadlet mode
+  ansible.builtin.assert:
+    that: hermes_deploy_mode == 'quadlet'
+    fail_msg: hermes_network_fence_enabled needs hermes_deploy_mode quadlet.
+  when: hermes_network_fence_enabled
+
 - name: Assert Discord allowed users are set when a Discord bot token is set
   ansible.builtin.assert:
     that: hermes_discord_allowed_users | length > 0
@@ -186,6 +192,11 @@
   when: hermes_deploy_mode == 'quadlet'
   notify: Restart hermes
 
+# Before the unit: hermes.service requires hermes-fence.service and its network.
+- name: Ensure the network fence is in place
+  ansible.builtin.import_tasks: fence.yml
+  when: hermes_deploy_mode == 'quadlet' and hermes_network_fence_enabled
+
 - name: Deploy hermes Quadlet container unit
   ansible.builtin.template:
     src: hermes.container.j2
@@ -208,3 +219,9 @@
   register: _hermes_quadlet_start
   tags:
     - molecule-notest
+
+# After the unit and its start: the container has to leave hermes.network before
+# the network can go.
+- name: Ensure no network fence is left
+  ansible.builtin.import_tasks: fence_absent.yml
+  when: hermes_deploy_mode == 'quadlet' and not hermes_network_fence_enabled

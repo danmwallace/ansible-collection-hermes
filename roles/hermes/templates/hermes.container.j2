@@ -2,6 +2,11 @@
 [Unit]
 Description=Hermes AI agent
 After=network-online.target
+{% if hermes_network_fence_enabled %}
+# No hermes without its network fence (hermes-fence.nft).
+Requires=hermes-fence.service
+After=hermes-fence.service
+{% endif %}
 
 [Container]
 Image={{ hermes_image }}:{{ hermes_image_tag }}
@@ -39,10 +44,18 @@ Environment=DISCORD_ALLOWED_USERS={{ hermes_discord_allowed_users | join(',') }}
 Environment=DISCORD_ALLOWED_CHANNELS={{ hermes_discord_allowed_channels | join(',') }}
 {% endif %}
 {% endif %}
-{% if hermes_traefik_enabled %}
+{% if hermes_network_fence_enabled %}
+Network=hermes.network
+IP={{ hermes_network_ip }}
+# The bridge is IPv4-only, but the kernel would still give eth0 a link-local
+# IPv6 address.
+Sysctl=net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1
+{% elif hermes_traefik_enabled %}
 Network=proxy_network.network
+{% endif %}
+{% if hermes_traefik_enabled %}
 Label=traefik.enable=true
-Label=traefik.docker.network={{ hermes_traefik_network }}
+Label=traefik.docker.network={{ 'systemd-hermes' if hermes_network_fence_enabled else hermes_traefik_network }}
 Label=traefik.http.routers.hermes-dash-{{ inventory_hostname }}.rule=Host(`hermes-{{ inventory_hostname }}.{{ hermes_domain }}`)
 Label=traefik.http.routers.hermes-dash-{{ inventory_hostname }}.entrypoints=websecure
 Label=traefik.http.routers.hermes-dash-{{ inventory_hostname }}.tls.certresolver=cloudflare

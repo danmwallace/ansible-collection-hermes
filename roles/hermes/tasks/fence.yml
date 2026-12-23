@@ -1,0 +1,77 @@
+---
+# Network fence: own network, host nftables rules, a loader unit hermes.service
+# requires, and a watchdog that stops hermes if the rules disappear.
+- name: Ensure nftables is installed
+  ansible.builtin.package:
+    name: nftables
+    state: present
+  become: true
+
+- name: Ensure /etc/nftables exists
+  ansible.builtin.file:
+    path: /etc/nftables
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Render the hermes fence rules
+  ansible.builtin.template:
+    src: hermes-fence.nft.j2
+    dest: /etc/nftables/hermes-fence.nft
+    owner: root
+    group: root
+    mode: "0600"
+    validate: nft -c -f %s
+  become: true
+  notify: Reload hermes fence
+
+- name: Render hermes.network
+  ansible.builtin.template:
+    src: hermes.network.j2
+    dest: "{{ hermes_quadlet_dir }}/hermes.network"
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  notify: Restart hermes
+
+- name: Install the fence watchdog script
+  ansible.builtin.template:
+    src: hermes-fence-check.j2
+    dest: /usr/local/libexec/hermes-fence-check
+    owner: root
+    group: root
+    mode: "0755"
+  become: true
+
+- name: Install the fence and watchdog systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - hermes-fence.service
+    - hermes-fence-check.service
+    - hermes-fence-check.timer
+  become: true
+
+# On a fresh host in check mode the units above were never written, so systemd
+# doesn't know them.
+- name: Enable and start the fence and its watchdog
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - hermes-fence.service
+    - hermes-fence-check.timer
+  become: true
+  register: _hermes_fence_start
+  failed_when:
+    - _hermes_fence_start is failed
+    - not (ansible_check_mode and 'Could not find the requested service' in (_hermes_fence_start.msg | default('')))

@@ -90,6 +90,35 @@ hermes_pull_policy: missing
 hermes_deploy_mode: docker
 hermes_quadlet_dir: /etc/containers/systemd
 
+# Network fence (quadlet mode only). The container gets its own Podman network
+# (hermes.network, shared only with Traefik) and host nftables rules that let it
+# start connections only to public addresses, plus DNS to the network's gateway.
+# Traefik must join hermes.network to reach it (danmwallace.podman.traefik:
+# traefik_extra_networks). See the README for rollout and rollback order.
+hermes_network_fence_enabled: false
+hermes_network_subnet: 10.89.10.0/24
+hermes_network_gateway: 10.89.10.1
+hermes_network_ip: 10.89.10.2
+hermes_network_interface: hermes0
+# Log dropped packets (rate-limited) with the prefix "hermes-fence: ".
+hermes_network_fence_log: true
+# IPv4 destinations hermes may not start connections to. IPv6 is dropped outright.
+hermes_network_fence_blocked:
+  - 0.0.0.0/8
+  - 10.0.0.0/8
+  - 100.64.0.0/10
+  - 127.0.0.0/8
+  - 169.254.0.0/16
+  - 172.16.0.0/12
+  - 192.0.0.0/24
+  - 192.0.2.0/24
+  - 192.168.0.0/16
+  - 198.18.0.0/15
+  - 198.51.100.0/24
+  - 203.0.113.0/24
+  - 224.0.0.0/4
+  - 240.0.0.0/4
+
 # When true, skip the docker_compose_v2 restart handler.
 # Set true in Molecule or CI environments that cannot access Docker.
 hermes_skip_compose: false

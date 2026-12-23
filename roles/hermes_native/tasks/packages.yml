@@ -17,6 +17,8 @@
       # under ~/tools that links libatomic; without it the agent retries
       # `sudo dnf install libatomic` on every start.
       - libatomic
+      # hermes-history-snapshot copies memories/ and skills/ out with it.
+      - tar
     state: present
   become: true
   when: not hermes_native_ostree_booted.stat.exists

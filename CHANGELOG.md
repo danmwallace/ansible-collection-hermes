@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hermes_native`: `hermes_native_history_enabled` (default off) keeps a git history of the agent's memory and skills. A root-run `hermes-history.timer` (every 15 minutes, `hermes_native_history_on_calendar`) copies `memories/` and `skills/` of the default profile and every profile on disk into a root-owned scratch tree and commits that into `hermes_native_history_dir` (`/var/lib/hermes-history`, root 0700). git never runs over the agent's own files, and the copy leaves out every `.git`, so a repository the agent makes inside `skills/` can neither hide its files behind a commit id nor have its config read by a root git (an empty one would otherwise have stopped every snapshot). The agent can't read or rewrite the history. Paths go in with `--force` so an ignore file the agent plants can't hide one; symlinks stay links and a symlinked profile folder is skipped; lock files, `__pycache__`, `skills/.usage.json` (rewritten on every skill use) and `skills/.curator_backups/` (the curator's own tarballs) are left out. The unit keeps only `CAP_DAC_READ_SEARCH`, with `ProtectSystem=strict` and only the repository writable. `tar` joins the role's packages. The `profiles` Molecule scenario covers the first snapshot, an unchanged run adding no commit, a change and a removal landing as one commit, the planted symlink, ignore file and nested repository (its files recorded, its config's hook never run), and the agent being unable to list the repository; it also gains a `check` step, which caught the timer task failing on a first `--check`.
+
 ## [1.17.1] - 2026-12-22
 
 ### Fixed

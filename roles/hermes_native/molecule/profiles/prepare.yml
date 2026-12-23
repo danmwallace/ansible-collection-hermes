@@ -45,3 +45,75 @@
         owner: hermes
         group: hermes
         mode: "0600"
+
+    # What the history timer snapshots, plus things it must leave out: lock files,
+    # caches, the databases and .env beside them, and a symlink the agent planted
+    # to read a root-only file through the root-run snapshot.
+    - name: Ensure the agent's memory and skill folders exist
+      ansible.builtin.file:
+        path: "/home/hermes/{{ item }}"
+        state: directory
+        owner: hermes
+        group: hermes
+        mode: "0700"
+      loop:
+        - memories
+        - skills/demo/__pycache__
+        - skills/.curator_backups/2026-12-21T00-00-00Z
+        - profiles/research/memories
+
+    - name: Ensure the agent's memory and skill files exist
+      ansible.builtin.copy:
+        dest: "/home/hermes/{{ item.path }}"
+        content: "{{ item.content }}"
+        owner: hermes
+        group: hermes
+        mode: "0600"
+      loop:
+        - { path: memories/MEMORY.md, content: "remember v1\n" }
+        - { path: memories/MEMORY.md.lock, content: "" }
+        - { path: skills/demo/SKILL.md, content: "skill v1\n" }
+        - { path: skills/demo/__pycache__/x.cpython-314.pyc, content: "cache\n" }
+        - { path: profiles/research/memories/MEMORY.md, content: "research v1\n" }
+        - { path: state.db, content: "db\n" }
+        # Hermes' own churn: usage counters and the curator's tarball snapshots.
+        - { path: skills/.usage.json, content: "{}\n" }
+        - { path: skills/.curator_backups/2026-12-21T00-00-00Z/skills.tar.gz, content: "tarball\n" }
+        # The agent tries to keep a skill out of the history with its own ignore file.
+        - { path: skills/.gitignore, content: "hidden.md\n" }
+        - { path: skills/hidden.md, content: "hidden v1\n" }
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Ensure a planted symlink points at a root-only file
+      ansible.builtin.file:
+        src: /etc/shadow
+        dest: /home/hermes/skills/leak
+        state: link
+        owner: hermes
+        group: hermes
+        force: true
+        follow: false
+
+    # The agent makes a skill folder its own git repository: a root git run over
+    # it would record a bare commit id (hiding the files) and could read its
+    # config, which here carries a hook that must never run as root.
+    - name: Ensure a nested repository exists inside skills
+      ansible.builtin.command:
+        argv: [git, init, --quiet, /home/hermes/skills/nested]
+        creates: /home/hermes/skills/nested/.git
+      become: true
+      become_user: hermes
+
+    - name: Ensure the nested repository holds a file and a hook
+      ansible.builtin.copy:
+        dest: "/home/hermes/skills/nested/{{ item.path }}"
+        content: "{{ item.content }}"
+        owner: hermes
+        group: hermes
+        mode: "0600"
+      loop:
+        - { path: inner.md, content: "nested v1\n" }
+        - { path: .git/config, content: "[core]\n  repositoryformatversion = 0\n  fsmonitor = touch /var/lib/hermes-history/pwned\n" }
+      loop_control:
+        label: "{{ item.path }}"

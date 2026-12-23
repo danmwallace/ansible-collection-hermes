@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Ensure the history repository folder exists
+  ansible.builtin.file:
+    path: "{{ hermes_native_history_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  become: true
+
+- name: Ensure the history repository is initialised
+  ansible.builtin.command:
+    argv: [git, init, --quiet, --bare, --initial-branch=main, "{{ hermes_native_history_dir }}"]
+    creates: "{{ hermes_native_history_dir }}/HEAD"
+  become: true
+
+# Replaces the config git init wrote: the repository's work tree is the agent's
+# home, read in place, so nothing is copied and symlinks are stored as links.
+- name: Render the history repository config
+  ansible.builtin.template:
+    src: hermes-history.gitconfig.j2
+    dest: "{{ hermes_native_history_dir }}/config"
+    owner: root
+    group: root
+    mode: "0600"
+  become: true
+
+# The snapshot adds its paths with --force, so this only keeps `git status`
+# from listing the rest of the agent's home.
+- name: Render the history ignore list
+  ansible.builtin.copy:
+    dest: "{{ hermes_native_history_dir }}/info/exclude"
+    content: "*\n"
+    owner: root
+    group: root
+    mode: "0600"
+  become: true
+
+- name: Install the history snapshot script
+  ansible.builtin.template:
+    src: hermes-history-snapshot.sh.j2
+    dest: /usr/local/sbin/hermes-history-snapshot
+    owner: root
+    group: root
+    mode: "0750"
+  become: true
+
+- name: Render the history snapshot units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - hermes-history.service
+    - hermes-history.timer
+  become: true
+  register: hermes_native_history_units
+
+- name: Enable and start hermes-history.timer
+  ansible.builtin.systemd:
+    name: hermes-history.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ hermes_native_history_units is changed }}"
+  become: true
+  register: hermes_native_history_timer
+  # On a first --check the unit files weren't written, so systemd can't know the timer yet.
+  failed_when:
+    - hermes_native_history_timer is failed
+    - not (ansible_check_mode and 'Could not find the requested service' in (hermes_native_history_timer.msg | default('')))

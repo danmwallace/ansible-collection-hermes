@@ -1,0 +1,28 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Snapshot the Hermes agent's memory and skills into git
+ConditionPathIsDirectory=/home/{{ hermes_native_user }}
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hermes-history-snapshot
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+# Root, but only to read the agent's 0700 home: it can read anything and write
+# nothing outside the repository.
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={{ hermes_native_history_dir }}
+PrivateTmp=true
+PrivateNetwork=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native

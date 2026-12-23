@@ -18,6 +18,38 @@
           - "'TERMINAL_ENV=local' in hermes_test_environ"
           - "'ANTHROPIC_API_KEY=test-anthropic-key' in hermes_test_environ"  # molecule-test-only: fake value, not a real credential
 
+    - name: Read the rendered Quadlet unit and the service generated from it
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - /etc/containers/systemd/hermes.container
+        - /run/systemd/generator/hermes.service
+      register: _hermes_test_units
+
+    - name: Look for the stale docker-compose.yml
+      ansible.builtin.stat:
+        path: /opt/hermes/docker-compose.yml
+      register: _hermes_test_compose
+
+    # Both files are world-readable; the secrets reach the container as Podman
+    # secrets instead. API_SERVER_KEY is not in data/.env, so finding it in the
+    # process environment proves the Podman secret delivered it.
+    - name: Assert no secret is in the unit files, and the secrets still arrive
+      ansible.builtin.assert:
+        that:
+          - hermes_test_unit_texts | select('search', hermes_test_secret_pattern) | list == []
+          - "'Secret=hermes-api-server-key,type=env,target=API_SERVER_KEY' in (_hermes_test_units.results[0].content | b64decode)"
+          - "'Secret=hermes-anthropic-api-key,type=env,target=ANTHROPIC_API_KEY' in (_hermes_test_units.results[0].content | b64decode)"
+          - "'Secret=hermes-dashboard-password,type=env,target=HERMES_DASHBOARD_BASIC_AUTH_PASSWORD' in (_hermes_test_units.results[0].content | b64decode)"
+          - "'API_SERVER_KEY=test-api-key-min8chars' in hermes_test_environ"  # molecule-test-only: fake value, not a real credential
+          - hermes_test_dashboard_line in hermes_test_environ
+          - not _hermes_test_compose.stat.exists
+      vars:
+        hermes_test_secret_pattern: test-(api-key|anthropic-key|password)
+        hermes_test_dashboard_line: "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD={{ hermes_test_dashboard_password }}"
+        hermes_test_dashboard_password: test-password-not-for-production  # molecule-test-only: fake value, not a real credential
+        hermes_test_unit_texts: "{{ _hermes_test_units.results | map(attribute='content') | map('b64decode') | list }}"
+
     - name: Keep the baseline start count
       ansible.builtin.set_fact:
         hermes_test_baseline: "{{ hermes_test_starts | int }}"
@@ -138,3 +170,34 @@
         that:
           - (_hermes_test_config.content | b64decode | from_yaml).max_concurrent_sessions == 20
           - hermes_test_starts | int == hermes_test_baseline | int + 3
+
+# API_SERVER_KEY is held only by its Podman secret: a new value must recreate the
+# secret and restart hermes once, with the unit file unchanged.
+- name: Rotate a value held only by a Podman secret
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with hermes_api_server_key rotated
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_terminal_env: docker
+        hermes_anthropic_api_key: test-anthropic-key-rotated  # molecule-test-only: fake value, not a real credential
+        hermes_config_extra:
+          max_concurrent_sessions: 20
+        hermes_api_server_key: test-api-key-rotated  # molecule-test-only: fake value, not a real credential
+
+- name: Check the secret rotation restarted hermes once with the new key
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Observe hermes
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    - name: Assert the rotated key and exactly one more restart
+      ansible.builtin.assert:
+        that:
+          - "'API_SERVER_KEY=test-api-key-rotated' in hermes_test_environ"  # molecule-test-only: fake value, not a real credential
+          - hermes_test_starts | int == hermes_test_baseline | int + 4

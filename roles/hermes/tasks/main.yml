@@ -53,8 +53,7 @@
   no_log: true
   notify: Restart hermes
 
-# Rendered in both modes but read only by compose, so it notifies the compose
-# handler by name: in quadlet mode a change here must not restart hermes.
+# Read only by compose, so it notifies the compose handler by name.
 - name: Render hermes docker-compose.yml from template
   ansible.builtin.template:
     src: docker-compose.yml.j2
@@ -64,7 +63,17 @@
     mode: "0600"
   become: true
   no_log: true
+  when: hermes_deploy_mode == 'docker'
   notify: Restart hermes compose project
+
+# Older versions rendered it in quadlet mode too, where nothing reads it but it
+# holds every secret.
+- name: Ensure no docker-compose.yml is left in quadlet mode
+  ansible.builtin.file:
+    path: "{{ hermes_deploy_dir }}/docker-compose.yml"
+    state: absent
+  become: true
+  when: hermes_deploy_mode == 'quadlet'
 
 # Hermes rewrites config.yaml itself: `_config_version` after a migration,
 # gateway.multiplex_profiles, model.options and settings changed from chat or
@@ -161,6 +170,21 @@
   when: hermes_deploy_mode == 'docker'
   tags:
     - molecule-notest
+
+# The module compares the stored value and recreates a secret only when it
+# differs; the container reads secrets at start, so a change restarts hermes.
+- name: Ensure the Podman secrets for the hermes container exist
+  containers.podman.podman_secret:
+    name: "{{ item.name }}"
+    data: "{{ item.value }}"
+    state: present
+  loop: "{{ _hermes_quadlet_secrets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  no_log: true
+  when: hermes_deploy_mode == 'quadlet'
+  notify: Restart hermes
 
 - name: Deploy hermes Quadlet container unit
   ansible.builtin.template:

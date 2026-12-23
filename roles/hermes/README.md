@@ -78,13 +78,14 @@ None declared in `meta/main.yml`. In practice the target host needs Docker insta
 3. Asserts `hermes_discord_allowed_users` is non-empty when `hermes_discord_bot_token` is set.
 4. Ensures `/opt/hermes` and `/opt/hermes/data` exist (`ansible:docker`, 0755).
 5. Renders `data/.env` from `env.j2` (`ansible:docker`, 0600, `no_log`).
-6. Renders `docker-compose.yml` from `docker-compose.yml.j2` (`ansible:docker`, 0600, `no_log`).
+6. `docker` mode: renders `docker-compose.yml` from `docker-compose.yml.j2` (`ansible:docker`, 0600, `no_log`). `quadlet` mode: removes a `docker-compose.yml` left by older versions, since nothing reads it there and it holds every secret.
 7. Merges `hermes_default_model` and `hermes_config_extra` into the live `data/config.yaml` and writes it only when the result differs (see **config.yaml**).
 8. Brings the stack up via `community.docker.docker_compose_v2` (skipped when `hermes_skip_compose: true`).
+9. `quadlet` mode: creates a Podman secret for each enabled credential (`hermes-dashboard-password`, `hermes-api-server-key`, `hermes-anthropic-api-key`, `hermes-openai-api-key`, `hermes-discord-bot-token`; `no_log`) and writes `hermes.container`, which references them as `Secret=<name>,type=env,target=<VAR>`. The unit and the service systemd generates from it are world-readable, so no secret value is written into them. `podman_secret` compares the stored value and recreates a secret only when it changed, which notifies `Restart hermes`. A secret whose variable is later emptied is left in Podman's store, unreferenced; remove it with `podman secret rm`.
 
 A change to `data/.env`, `config.yaml` or (in `quadlet` mode) the Quadlet unit notifies `Restart hermes`, which restarts hermes once at the end of the play however many of them changed: `systemctl restart hermes.service` in `quadlet` mode, a compose restart in `docker` mode (skipped when `hermes_skip_compose: true`). Hermes reads `data/.env` only at start, so without the restart a changed value would sit on disk unused. A `docker-compose.yml` change restarts only the compose project, since nothing else reads it. In `quadlet` mode the restart is skipped when `hermes.service` wasn't running before the run (first deploy, or it had stopped): the role's start already picked up every change.
 
-The `quadlet` Molecule scenario (`molecule test -s quadlet`; needs Podman that can run a privileged container booting systemd, rootless works) runs the unit for real and checks that a no-op run doesn't restart hermes and that each kind of change restarts it exactly once with the new value.
+The `quadlet` Molecule scenario (`molecule test -s quadlet`; needs Podman that can run a privileged container booting systemd, rootless works) runs the unit for real and checks that a no-op run doesn't restart hermes and that each kind of change restarts it exactly once with the new value. It also checks that no secret value appears in the unit or the generated service, that `API_SERVER_KEY` (held only by its Podman secret) reaches the process and that rotating it restarts hermes once, and that a stale `docker-compose.yml` is removed.
 
 ## config.yaml
 

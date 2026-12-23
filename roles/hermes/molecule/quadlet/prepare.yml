@@ -23,8 +23,33 @@
           STOPSIGNAL SIGKILL
           CMD ["sh", "-c", "echo started >> /opt/data/starts.log && set -a && . /opt/data/.env && exec sleep 2147483647"]
 
+    # buildah mounts an overlay over the build context in TMPDIR, which nested
+    # Podman can't do on the instance's overlay root (/var/tmp); the storage
+    # volume can host it, as it hosts the image store.
+    - name: Ensure buildah has a temp folder on the storage volume
+      ansible.builtin.file:
+        path: /var/lib/containers/tmp
+        state: directory
+        mode: "0700"
+
     - name: Ensure the stand-in image is built
+      environment:
+        TMPDIR: /var/lib/containers/tmp
       containers.podman.podman_image:
         name: localhost/hermes-standin
         tag: test
         path: /root/hermes-standin
+
+    # Left by older role versions in quadlet mode: nothing reads it, but it holds
+    # every secret. The role must remove it.
+    - name: Ensure the deploy directory exists
+      ansible.builtin.file:
+        path: /opt/hermes
+        state: directory
+        mode: "0755"
+
+    - name: Ensure a stale docker-compose.yml is present
+      ansible.builtin.copy:
+        dest: /opt/hermes/docker-compose.yml
+        content: "# stale\n"
+        mode: "0600"

@@ -1,0 +1,21 @@
+---
+# Secrets the Quadlet container gets as Podman secrets (Secret=<name>,type=env)
+# instead of Environment= lines, which would leave them in the world-readable
+# unit and in the service systemd generates from it. The Discord token is the
+# first Discord gateway's, as the unit has always used.
+_hermes_gateway_discord_token: >-
+  {{ (hermes_profiles | map(attribute='gateways', default=[]) | flatten
+      | selectattr('type', 'eq', 'discord') | map(attribute='bot_token') | first) | default('', true) }}
+_hermes_gateway_quadlet_secret_names:
+  - hermes-gateway-anthropic-api-key
+  - hermes-gateway-api-server-key
+  - hermes-gateway-discord-bot-token
+_hermes_gateway_quadlet_secrets: >-
+  {{ [{'name': 'hermes-gateway-anthropic-api-key', 'env': 'ANTHROPIC_API_KEY',
+       'value': hermes_anthropic_api_key}]
+     + ([{'name': 'hermes-gateway-api-server-key', 'env': 'API_SERVER_KEY',
+          'value': hermes_api_server_key}]
+        if hermes_gateway_api_server_enabled and hermes_api_server_key | length > 0 else [])
+     + ([{'name': 'hermes-gateway-discord-bot-token', 'env': 'DISCORD_BOT_TOKEN',
+          'value': _hermes_gateway_discord_token}]
+        if _hermes_gateway_discord_token | length > 0 else []) }}

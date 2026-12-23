@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hermes_native`: `hermes_native_history_enabled` (default off) keeps a git history of the agent's memory and skills. A root-run `hermes-history.timer` (every 15 minutes, `hermes_native_history_on_calendar`) commits `memories/` and `skills/` of the default profile and every profile on disk into `hermes_native_history_dir` (`/var/lib/hermes-history`, root 0700), reading the agent's home in place as the repository's work tree. The agent can't read or rewrite it. Paths go in with `--force` so an ignore file the agent plants can't hide one; symlinks stay links and a symlinked profile folder is skipped; lock files, `__pycache__`, `skills/.usage.json` (rewritten on every skill use) and `skills/.curator_backups/` (the curator's own tarballs) are left out. The unit keeps only `CAP_DAC_READ_SEARCH`, with `ProtectSystem=strict` and only the repository writable. The `profiles` Molecule scenario covers the first snapshot, an unchanged run adding no commit, a change and a removal landing as one commit, the planted symlink and ignore file, and the agent being unable to list the repository.
+
 ## [1.17.1] - 2026-12-22
 
 ### Fixed

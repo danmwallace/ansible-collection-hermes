@@ -190,3 +190,141 @@
           - "'PLAY RECAP' in hermes_native_verify_vvv.stdout"
         fail_msg: "the key appeared in -vvv output (rc={{ hermes_native_verify_vvv.rc }})"
         quiet: true
+
+- name: Verify the memory and skills history
+  hosts: molecule
+  gather_facts: false
+  vars:
+    hermes_native_verify_git: [git, --git-dir=/var/lib/hermes-history]
+    hermes_native_verify_expected_files:
+      - memories/MEMORY.md
+      - profiles/research/memories/MEMORY.md
+      - skills/.gitignore
+      - skills/demo/SKILL.md
+      - skills/hidden.md
+      - skills/leak
+  tasks:
+    - name: Read the timer state
+      ansible.builtin.command:
+        argv: [systemctl, is-enabled, hermes-history.timer]
+      register: hermes_native_verify_timer
+      changed_when: false
+      failed_when: false
+
+    - name: Read the history folder attributes
+      ansible.builtin.stat:
+        path: /var/lib/hermes-history
+      register: hermes_native_verify_repo
+
+    - name: Check the timer is enabled and the folder is root-only
+      ansible.builtin.assert:
+        that:
+          - hermes_native_verify_timer.stdout == 'enabled'
+          - hermes_native_verify_repo.stat.isdir
+          - hermes_native_verify_repo.stat.pw_name == 'root'
+          - hermes_native_verify_repo.stat.mode == '0700'
+        fail_msg: "timer {{ hermes_native_verify_timer.stdout }}, folder {{ hermes_native_verify_repo.stat }}"
+
+    - name: Take a snapshot
+      ansible.builtin.command:
+        argv: [systemctl, start, hermes-history.service]
+      changed_when: true
+
+    - name: List the files in the history
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['ls-files'] }}"
+      register: hermes_native_verify_files
+      changed_when: false
+
+    - name: Read how the planted symlink was stored
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['ls-tree', 'HEAD', 'skills/leak'] }}"
+      register: hermes_native_verify_link
+      changed_when: false
+
+    - name: Read the stored symlink target
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['cat-file', '-p', 'HEAD:skills/leak'] }}"
+      register: hermes_native_verify_link_target
+      changed_when: false
+
+    - name: Check only memory and skills went in, and the symlink stayed a link
+      ansible.builtin.assert:
+        that:
+          - hermes_native_verify_files.stdout_lines | sort == hermes_native_verify_expected_files
+          - hermes_native_verify_link.stdout.startswith('120000 ')
+          - hermes_native_verify_link_target.stdout == '/etc/shadow'
+          # The play above left profiles/desktop as a symlink to /opt/rootdir; a
+          # linked profile folder is skipped, never followed.
+          - hermes_native_verify_files.stdout_lines | select('match', 'profiles/desktop') | list == []
+        fail_msg: "files {{ hermes_native_verify_files.stdout_lines }}, link {{ hermes_native_verify_link.stdout }}"
+
+    - name: Take a snapshot with nothing changed
+      ansible.builtin.command:
+        argv: [systemctl, start, hermes-history.service]
+      changed_when: true
+
+    - name: Count the commits
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['rev-list', '--count', 'HEAD'] }}"
+      register: hermes_native_verify_count_same
+      changed_when: false
+
+    - name: Check an unchanged snapshot adds no commit
+      ansible.builtin.assert:
+        that: hermes_native_verify_count_same.stdout == '1'
+        fail_msg: "{{ hermes_native_verify_count_same.stdout }} commits after an unchanged snapshot"
+
+    - name: Change a skill as the agent would
+      ansible.builtin.copy:
+        dest: /home/hermes/skills/demo/SKILL.md
+        content: "skill v2\n"
+        mode: "0600"
+      become: true
+      become_user: hermes
+
+    - name: Remove a profile's memory as the agent would
+      ansible.builtin.file:
+        path: /home/hermes/profiles/research/memories/MEMORY.md
+        state: absent
+      become: true
+      become_user: hermes
+
+    - name: Take a snapshot after the changes
+      ansible.builtin.command:
+        argv: [systemctl, start, hermes-history.service]
+      changed_when: true
+
+    - name: Read the last commit
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['show', '--name-status', '--format=%s', 'HEAD'] }}"
+      register: hermes_native_verify_last
+      changed_when: false
+
+    - name: Count the commits again
+      ansible.builtin.command:
+        argv: "{{ hermes_native_verify_git + ['rev-list', '--count', 'HEAD'] }}"
+      register: hermes_native_verify_count_changed
+      changed_when: false
+
+    - name: Check the change and the removal are one new commit
+      ansible.builtin.assert:
+        that:
+          - hermes_native_verify_count_changed.stdout == '2'
+          - hermes_native_verify_last.stdout_lines | select('match', '^M\\s+skills/demo/SKILL\\.md$') | list | length == 1
+          - hermes_native_verify_last.stdout_lines | select('match', '^D\\s+profiles/research/memories/MEMORY\\.md$') | list | length == 1
+        fail_msg: "{{ hermes_native_verify_count_changed.stdout }} commits; last: {{ hermes_native_verify_last.stdout_lines }}"
+
+    - name: Try to read the history as the agent
+      ansible.builtin.command:
+        argv: [ls, /var/lib/hermes-history]
+      become: true
+      become_user: hermes
+      register: hermes_native_verify_agent_read
+      changed_when: false
+      failed_when: false
+
+    - name: Check the agent can't reach the history
+      ansible.builtin.assert:
+        that: hermes_native_verify_agent_read.rc != 0
+        fail_msg: the hermes user can read /var/lib/hermes-history

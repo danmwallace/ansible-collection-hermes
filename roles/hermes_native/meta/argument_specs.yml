@@ -226,3 +226,19 @@ argument_specs:
           hermes_native_nopasswd_sudo is true, the sudoers entry restricts sudo to only these
           commands instead of ALL. Example: ["/usr/bin/systemctl", "/usr/bin/podman"].
           Requires hermes_native_nopasswd_sudo: true to have any effect.
+      hermes_native_history_enabled:
+        type: bool
+        default: false
+        description:
+          - When true, a root-owned systemd timer commits the agent's memories/ and skills/
+            (the default profile and every profile on disk) into a git repository the hermes
+            user can neither read nor write, so changes show up as diffs the agent can't rewrite.
+          - Turning it off later leaves the timer and the repository in place.
+      hermes_native_history_dir:
+        type: str
+        default: /var/lib/hermes-history
+        description: Git directory of the history repository (root-owned, mode 0700). Its work tree is the agent's home.
+      hermes_native_history_on_calendar:
+        type: str
+        default: "*:0/15"
+        description: systemd OnCalendar expression for hermes-history.timer.

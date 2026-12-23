@@ -63,6 +63,9 @@ auth boundary, and the API server requires its key on any non-loopback bind).
 | `hermes_native_api_server_traefik_hostname` | str | no | `""` | FQDN Traefik routes to the API server (e.g. `hermes-api.example.com`). Required when `hermes_native_api_server_traefik_enabled: true`. |
 | `hermes_native_nopasswd_sudo` | bool | no | `false` | When true, writes `/etc/sudoers.d/hermes` granting the hermes user passwordless sudo. |
 | `hermes_native_sudo_commands` | list | no | `[]` | Restrict passwordless sudo to specific command paths. When non-empty (and `hermes_native_nopasswd_sudo: true`), only these commands are allowed instead of `ALL`. E.g. `["/usr/bin/systemctl", "/usr/bin/podman"]`. |
+| `hermes_native_history_enabled` | bool | no | `false` | When true, `hermes-history.timer` commits the agent's `memories/` and `skills/` (the default profile and every profile on disk) into a root-only git repository. See Notes. Turning it off later leaves the timer and the repository in place. |
+| `hermes_native_history_dir` | str | no | `/var/lib/hermes-history` | Git directory of the history repository (root, 0700). Its work tree is the agent's home. |
+| `hermes_native_history_on_calendar` | str | no | `"*:0/15"` | systemd `OnCalendar` expression for `hermes-history.timer`. |
 
 ## Dependencies
 
@@ -119,11 +122,29 @@ running Traefik instance with a `conf.d/` file provider is expected (provided by
     `api_server_key`, it checks that each key is at least 16 characters, then makes sure the
     line `API_SERVER_KEY=<key>` is in `~/profiles/<name>/.env` (0600, `no_log`), writing as
     the hermes user so a planted symlink can't redirect a root write. Only that line is managed.
+11. **Keep a history of memory and skills**: when `hermes_native_history_enabled: true`,
+    initialises `hermes_native_history_dir`, installs `/usr/local/sbin/hermes-history-snapshot`
+    and enables `hermes-history.timer`.
 
 `Restart hermes-agent service` and `Restart hermes-dashboard service` handlers fire when the
 env file, config.yaml, or the respective systemd unit changes.
 
 ## Notes
+
+- **Memory and skills history**: the agent's `MEMORY.md`, `USER.md` and skills are standing
+  instructions loaded into later sessions, so a change to them is worth seeing.
+  `hermes-history.service` (root, run by the timer) reads the agent's home in place and commits
+  `memories/` and `skills/` of the default profile and of every folder under `profiles/` into
+  `hermes_native_history_dir`, which the hermes user can neither read nor write. Read it with
+  `sudo git --git-dir=/var/lib/hermes-history log -p`. Paths are added with `--force`, so an
+  ignore file the agent writes can't hide anything; symlinks are stored as links, never
+  followed; a profile folder that is itself a symlink is skipped; `*.lock`, `__pycache__`,
+  `skills/.usage.json` (rewritten whenever a skill is used) and `skills/.curator_backups/`
+  (the curator's own tarballs) are left out. The unit keeps only `CAP_DAC_READ_SEARCH` and can write nothing but the
+  repository. Limits: the history is only out of the agent's reach while the agent has no
+  root (sudo for `podman`, `docker` or `systemctl` amounts to root), so back the repository up
+  off the host; and a folder holding its own `.git` is recorded as a bare commit id (the
+  snapshot logs a warning when that happens).
 
 - **One process per Discord bot token**: when `hermes_native_discord_bot_token` is set, the
   native agent is the bot's gateway connection. Do not give the same token to `hermes_gateway`

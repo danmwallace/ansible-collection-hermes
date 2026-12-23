@@ -1,0 +1,49 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Commits the Hermes agent's memories/ and skills/ (default profile and every
+# profile on disk) into {{ hermes_native_history_dir }}. Run by hermes-history.service.
+set -euo pipefail
+
+export GIT_DIR={{ hermes_native_history_dir }}
+export HOME={{ hermes_native_history_dir }}
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+cd /home/{{ hermes_native_user }}
+
+# A path whose parent is a symlink would make git refuse the whole add, so
+# profile folders that are links are skipped. A memories/ or skills/ that is
+# itself a link is added as a link, never followed.
+paths=()
+for sub in memories skills; do
+    [[ -e $sub || -L $sub ]] && paths+=("$sub")
+done
+for profile in profiles/*/; do
+    profile=${profile%/}
+    [[ -d $profile && ! -L $profile ]] || continue
+    for sub in memories skills; do
+        [[ -e $profile/$sub || -L $profile/$sub ]] && paths+=("$profile/$sub")
+    done
+done
+
+# --force so a .gitignore the agent drops inside skills/ can't hide files.
+# Left out: locks and caches; .usage.json, which Hermes rewrites whenever a
+# skill is used; and .curator_backups/, the curator's own tarballs of skills/.
+if [[ -n ${paths[*]:-} ]]; then
+    git add --all --force -- "${paths[@]}" \
+        ':(exclude,glob)**/*.lock' ':(exclude,glob)**/__pycache__/**' \
+        ':(exclude,glob)**/skills/.usage.json' ':(exclude,glob)**/skills/.curator_backups/**'
+fi
+# Tracked files under folders that are gone now.
+git add --update
+
+if git diff --cached --quiet; then
+    exit 0
+fi
+stat=$(git diff --cached --shortstat)
+git commit --quiet --no-verify -m "Snapshot $(date -u +%Y-%m-%dT%H:%MZ)" -m "$stat"
+
+# A folder holding its own .git is stored as a bare commit id, its files unseen.
+if git ls-files --stage | grep -q '^160000'; then
+    echo "warning: nested git repositories recorded as links only:" >&2
+    git ls-files --stage | awk '$1 == "160000" {print "  " $4}' >&2
+fi

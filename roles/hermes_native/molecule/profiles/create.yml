@@ -16,5 +16,9 @@
         name: hermes-profiles-instance
         image: localhost/hermes-profiles-molecule
         systemd: always
+        # A real host's root has it; rootless podman leaves it out by default, and
+        # hermes-history.service keeps only this capability to read the agent's home.
+        cap_add:
+          - DAC_READ_SEARCH
         state: started
         command: /sbin/init

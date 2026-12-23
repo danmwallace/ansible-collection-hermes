@@ -59,3 +59,7 @@
 
 - name: Provision additional profiles
   ansible.builtin.import_tasks: profiles.yml
+
+- name: Keep a history of the agent's memory and skills
+  ansible.builtin.import_tasks: history.yml
+  when: hermes_native_history_enabled

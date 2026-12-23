@@ -117,3 +117,14 @@ hermes_native_api_server_traefik_hostname: ""
 # The default profile config.yaml is managed by the config.yaml.j2 template
 # and is not affected by this list.
 hermes_native_profiles: []
+
+# Memory and skills history. A root-owned systemd timer commits the agent's
+# memories/ and skills/ (the default profile and every profile on disk) into a
+# git repository the hermes user can neither read nor write, so a change the
+# agent makes to its own standing instructions shows up as a diff it can't
+# rewrite. Read it with `sudo git --git-dir=/var/lib/hermes-history log -p`.
+# Turning it off later leaves the timer and the repository in place.
+hermes_native_history_enabled: false
+hermes_native_history_dir: /var/lib/hermes-history
+# systemd OnCalendar expression for the snapshot timer.
+hermes_native_history_on_calendar: "*:0/15"

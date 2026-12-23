@@ -22,3 +22,10 @@
         tasks_from: home_env.yml
       vars:
         hermes_native_user: hermes
+
+    - name: Apply the history tasks of hermes_native
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes_native
+        tasks_from: history.yml
+      vars:
+        hermes_native_user: hermes

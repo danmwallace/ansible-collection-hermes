@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Snapshot the Hermes agent's memory and skills on a schedule
+
+[Timer]
+OnCalendar={{ hermes_native_history_on_calendar }}
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target

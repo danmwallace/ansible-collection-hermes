@@ -193,6 +193,21 @@
     - Restart hermes Quadlet container
     - Restart hermes-gateway service
 
+# The module compares the stored value and recreates a secret only when it
+# differs; the container reads secrets at start, so a change restarts it.
+- name: Ensure the Podman secrets for the hermes-gateway container exist
+  containers.podman.podman_secret:
+    name: "{{ item.name }}"
+    data: "{{ item.value }}"
+    state: present
+  loop: "{{ _hermes_gateway_quadlet_secrets }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  no_log: true
+  when: hermes_gateway_deploy_mode == 'quadlet' and hermes_gateway_container_state == 'present'
+  notify: Restart hermes-gateway service
+
 - name: Deploy hermes-gateway Quadlet container unit
   ansible.builtin.template:
     src: hermes_gateway.container.j2
@@ -241,6 +256,16 @@
   containers.podman.podman_container:
     name: hermes-gateway
     state: absent
+  become: true
+  when: hermes_gateway_deploy_mode == 'quadlet' and hermes_gateway_container_state == 'absent'
+  tags:
+    - molecule-notest
+
+- name: Ensure the hermes-gateway Podman secrets are absent (container absent)
+  containers.podman.podman_secret:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ _hermes_gateway_quadlet_secret_names }}"
   become: true
   when: hermes_gateway_deploy_mode == 'quadlet' and hermes_gateway_container_state == 'absent'
   tags:

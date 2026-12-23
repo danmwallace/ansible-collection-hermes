@@ -9,9 +9,11 @@ ContainerName=hermes-gateway
 Exec=gateway run --no-supervise
 Volume={{ hermes_data_dir }}/config.yaml:/opt/data/config.yaml:ro,z
 Volume={{ hermes_data_dir }}/profiles:/opt/data/profiles:ro,z
-Environment=ANTHROPIC_API_KEY={{ hermes_anthropic_api_key }}
+{# Secret values come from Podman secrets the role creates; none is written here. #}
+{% for _secret in _hermes_gateway_quadlet_secrets %}
+Secret={{ _secret.name }},type=env,target={{ _secret.env }}
+{% endfor %}
 {% if hermes_gateway_api_server_enabled and hermes_api_server_key %}
-Environment=API_SERVER_KEY={{ hermes_api_server_key }}
 Environment=API_SERVER_HOST={{ hermes_gateway_api_server_host }}
 {% endif %}
 {% set _ns = namespace(discord_gw=None) %}
@@ -23,7 +25,6 @@ Environment=API_SERVER_HOST={{ hermes_gateway_api_server_host }}
 {% endfor %}
 {% endfor %}
 {% if _ns.discord_gw is not none %}
-Environment=DISCORD_BOT_TOKEN={{ _ns.discord_gw.bot_token }}
 {% if hermes_gateway_discord_allowed_users %}
 Environment=DISCORD_ALLOWED_USERS={{ hermes_gateway_discord_allowed_users }}
 {% elif _ns.discord_gw.allowed_users | default([]) | length > 0 %}

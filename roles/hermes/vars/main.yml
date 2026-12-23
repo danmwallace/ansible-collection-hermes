@@ -1,0 +1,16 @@
+---
+# Secrets the Quadlet container gets as Podman secrets (Secret=<name>,type=env)
+# instead of Environment= lines, which would leave them in the world-readable
+# unit and in the service systemd generates from it. Only the enabled, non-empty
+# ones are created and referenced.
+_hermes_quadlet_secrets: >-
+  {{ ([{'name': 'hermes-dashboard-password', 'env': 'HERMES_DASHBOARD_BASIC_AUTH_PASSWORD',
+        'value': hermes_dashboard_basic_auth_password}] if hermes_dashboard_enabled else [])
+     + ([{'name': 'hermes-api-server-key', 'env': 'API_SERVER_KEY',
+          'value': hermes_api_server_key}] if hermes_api_server_enabled else [])
+     + ([{'name': 'hermes-anthropic-api-key', 'env': 'ANTHROPIC_API_KEY',
+          'value': hermes_anthropic_api_key}] if hermes_anthropic_api_key | length > 0 else [])
+     + ([{'name': 'hermes-openai-api-key', 'env': 'OPENAI_API_KEY',
+          'value': hermes_openai_api_key}] if hermes_openai_api_key | length > 0 else [])
+     + ([{'name': 'hermes-discord-bot-token', 'env': 'DISCORD_BOT_TOKEN',
+          'value': hermes_discord_bot_token}] if hermes_discord_bot_token | length > 0 else []) }}

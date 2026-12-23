@@ -23,7 +23,7 @@ This role is re-runnable independently of the `hermes` role — it can be applie
 | `hermes_config_extra` | dict | no | `{}` | Dict merged recursively into the live `config.yaml` after the role-managed keys. Use this for schema fields the role doesn't model. Removing a key here does not remove it from the host. |
 | `hermes_uid` / `hermes_gid` | int | no | `10000` | UID/GID the `hermes` container runs as (its PUID/PGID). Must match the `hermes` role. They own `config.yaml`, the profile directories and `SOUL.md`. |
 | `hermes_gateway_deploy_group` | str | no | `docker` | Unused since 1.14.0 (the profile directories and `SOUL.md` belong to `hermes_uid:hermes_gid`). Kept so existing inventories still validate. |
-| `hermes_gateway_deploy_mode` | str | no | `docker` | `docker` (Compose, gateway runs inside the `hermes` container) or `quadlet` (separate `hermes-gateway` Podman container managed by systemd). |
+| `hermes_gateway_deploy_mode` | str | no | `docker` | `docker` (Compose, gateway runs inside the `hermes` container) or `quadlet` (separate `hermes-gateway` Podman container managed by systemd). In quadlet mode the Anthropic key, the API server key and the Discord bot token reach the container as Podman secrets (`hermes-gateway-anthropic-api-key`, `hermes-gateway-api-server-key`, `hermes-gateway-discord-bot-token`), never as `Environment=` lines in the world-readable unit; `absent` removes them. |
 | `hermes_gateway_container_state` | str | no | `present` | Quadlet mode only. `absent` stops and removes the `hermes-gateway` container and its unit, while `config.yaml`, profiles and `SOUL.md` are still rendered for the `hermes` role's container. Use it to retire the gateway container once another process owns Discord and the API. |
 
 ## Dependencies

@@ -82,3 +82,47 @@
         fail_msg: >-
           hermes_gateway_api_server_host must default to 0.0.0.0. 127.0.0.1 is the
           container's own loopback and makes the gateway unreachable through Traefik.
+
+# This instance has no Podman, so the Quadlet unit is checked as rendered: with
+# the role's own defaults and vars, a Discord gateway and the API server on, it
+# must reference Podman secrets and hold no secret value.
+- name: Verify the Quadlet unit carries no secret
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Load the role defaults and vars
+      ansible.builtin.include_vars:
+        file: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/{{ item }}"
+      loop:
+        - defaults/main.yml
+        - vars/main.yml
+
+    # These are the role's own inputs, set the way an inventory would.
+    - name: Set the test values over them  # noqa: var-naming[no-role-prefix]
+      ansible.builtin.set_fact:
+        hermes_data_dir: /opt/hermes/data
+        hermes_gateway_api_server_enabled: true
+        hermes_api_server_key: test-api-key-min8chars  # molecule-test-only: fake value, not a real credential
+        hermes_anthropic_api_key: test-anthropic-key  # molecule-test-only: fake value, not a real credential
+        hermes_profiles:
+          - name: assistant
+            gateways:
+              - type: discord
+                bot_token: test-discord-token  # molecule-test-only: fake value, not a real credential
+                allowed_users: ["123456789012345678"]
+
+    - name: Render the Quadlet unit
+      ansible.builtin.set_fact:
+        hermes_gateway_test_unit: "{{ lookup('ansible.builtin.template', hermes_gateway_test_template) }}"
+      vars:
+        hermes_gateway_test_template: "{{ lookup('env', 'MOLECULE_PROJECT_DIRECTORY') }}/templates/hermes_gateway.container.j2"
+
+    - name: Assert it references the secrets and holds none of their values
+      ansible.builtin.assert:
+        that:
+          - hermes_gateway_test_unit is not search('test-(api-key|anthropic-key|discord-token)')
+          - "'Secret=hermes-gateway-anthropic-api-key,type=env,target=ANTHROPIC_API_KEY' in hermes_gateway_test_unit"
+          - "'Secret=hermes-gateway-api-server-key,type=env,target=API_SERVER_KEY' in hermes_gateway_test_unit"
+          - "'Secret=hermes-gateway-discord-bot-token,type=env,target=DISCORD_BOT_TOKEN' in hermes_gateway_test_unit"
+          - "'DISCORD_ALLOWED_USERS=123456789012345678' in hermes_gateway_test_unit"
+        fail_msg: the hermes-gateway Quadlet unit carries a secret value or misses a Secret= line

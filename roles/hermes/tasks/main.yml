@@ -39,13 +39,15 @@
     mode: "0755"
   become: true
 
+# The image's entrypoint chowns this to its PUID/PGID and chmods it 0700 on every
+# start; any other mode here flips back and reports changed on the next run.
 - name: Ensure hermes data directory exists
   ansible.builtin.file:
     path: "{{ hermes_data_dir }}"
     state: directory
     owner: "{{ hermes_uid }}"
     group: "{{ hermes_gid }}"
-    mode: "0750"
+    mode: "0700"
   become: true
 
 - name: Render hermes data .env from template

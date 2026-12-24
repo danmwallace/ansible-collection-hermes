@@ -4,6 +4,8 @@
 # into PID 1's environment, where verify reads it, and appends a line to
 # data/starts.log on every start, so verify can count restarts exactly. busybox
 # httpd answers on the API port so the fence scenario has a listener to probe.
+# Like the image's entrypoint it chowns data/ to 10000:10000 and chmods it 0700
+# on every start, so a role that sets another mode is caught by idempotence.
 # SIGKILL on stop: PID 1 `sleep` ignores SIGTERM, which would cost the 10 s timeout.
 - name: Prepare molecule instance
   hosts: all
@@ -22,7 +24,8 @@
         content: |
           FROM docker.io/library/busybox:1.37
           STOPSIGNAL SIGKILL
-          CMD ["sh", "-c", "echo started >> /opt/data/starts.log && httpd -p 8642 -h /opt/data && set -a && . /opt/data/.env && exec sleep 2147483647"]
+          CMD ["sh", "-c", "chown 10000:10000 /opt/data && chmod 0700 /opt/data && \
+               echo started >> /opt/data/starts.log && httpd -p 8642 -h /opt/data && set -a && . /opt/data/.env && exec sleep 2147483647"]
 
     # buildah mounts an overlay over the build context in TMPDIR, which nested
     # Podman can't do on the instance's overlay root (/var/tmp); the storage

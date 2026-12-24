@@ -21,6 +21,17 @@ hermes_native_repo_version: v1.0.8
 # renovate: datasource=python-version depName=python versioning=python
 hermes_native_python_version: "3.14"
 
+# Extra Python CLI tools for the agent, installed with `uv tool install` as the
+# hermes user. Each entry: name and version (required; name as uv prints it,
+# e.g. ansible-core), with (extra packages, as given to --with), python
+# (defaults to hermes_native_python_version). A change of any of them
+# reinstalls the tool; a tool dropped from the list stays installed.
+#   hermes_native_uv_tools:
+#     - name: ansible-core
+#       version: "2.22.1"
+#       with: [jmespath, netaddr]
+hermes_native_uv_tools: []
+
 # Extras passed to `uv sync --extra ...`. Since v0.23.0 upstream's `all` extra
 # covers the tooling (cron, mcp, web, google, ...) but not the messaging
 # platforms; each of those is its own extra that `hermes setup` would install
@@ -117,6 +128,16 @@ hermes_native_api_server_traefik_hostname: ""
 # The default profile config.yaml is managed by the config.yaml.j2 template
 # and is not affected by this list.
 hermes_native_profiles: []
+
+# The full text of SOUL.md per profile: `default` is the default profile
+# (~/SOUL.md), any other key a name from hermes_native_profiles
+# (~/profiles/<name>/SOUL.md). Written verbatim, mode 0600; a change restarts
+# the agent. A profile left out keeps the SOUL.md it has.
+#   hermes_native_soul:
+#     default: "{{ lookup('ansible.builtin.file', 'soul/operator.md') }}"
+#     coding: |
+#       You are a careful software engineer.
+hermes_native_soul: {}
 
 # Memory and skills history. A root-owned systemd timer commits the agent's
 # memories/ and skills/ (the default profile and every profile on disk) into a

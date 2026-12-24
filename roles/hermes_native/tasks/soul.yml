@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MIT
+---
+# hermes_native_soul maps a profile to the full text of its SOUL.md: `default`
+# is the default profile (~/SOUL.md), any other key a profile from
+# hermes_native_profiles (~/profiles/<name>/SOUL.md). A profile left out keeps
+# whatever SOUL.md it has, including the starter one Hermes writes on first start.
+- name: Check every hermes_native_soul key names the default profile or a declared one
+  ansible.builtin.assert:
+    that: _hermes_native_soul_unknown | length == 0
+    fail_msg: >-
+      hermes_native_soul keys must be 'default' or a name in hermes_native_profiles;
+      unknown: {{ _hermes_native_soul_unknown | join(', ') }}
+    quiet: true
+  vars:
+    _hermes_native_soul_unknown: >-
+      {{ hermes_native_soul.keys() | list
+         | difference(['default'] + hermes_native_profiles | map(attribute='name') | list) }}
+
+# Written as the hermes user, like the profile .env: the folders are the agent's,
+# and a symlink it planted there must not lead a root write to a file it can't
+# touch. Hermes reads SOUL.md when it builds a session's system prompt, so a
+# change restarts the agent rather than leave running sessions on the old text.
+- name: Ensure each managed SOUL.md holds its declared text
+  ansible.builtin.copy:
+    content: "{{ item.value }}"
+    dest: >-
+      /home/{{ hermes_native_user }}/{{ '' if item.key == 'default' else 'profiles/' ~ item.key ~ '/' }}SOUL.md
+    mode: "0600"
+  become: true
+  become_user: "{{ hermes_native_user }}"
+  loop: "{{ hermes_native_soul | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  notify: Restart hermes-agent service

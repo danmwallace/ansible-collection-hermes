@@ -27,3 +27,6 @@
   become_user: "{{ hermes_native_user }}"
   environment:
     HOME: "/home/{{ hermes_native_user }}"
+
+- name: Install the declared uv tools
+  ansible.builtin.import_tasks: uv_tools.yml

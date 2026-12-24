@@ -42,6 +42,7 @@ auth boundary, and the API server requires its key on any non-loopback bind).
 | `hermes_native_repo_url` | str | no | `https://github.com/NousResearch/hermes-agent` | Git URL for the hermes-agent source repo. |
 | `hermes_native_repo_version` | str | no | `v0.23.3` | Branch or tag to check out. The default is a pinned upstream release and moves when the collection is updated; set it in inventory to stay on a version. |
 | `hermes_native_python_version` | str | no | `"3.14"` | Python (major.minor) the venv is built with. Upstream supports one Python per release and `uv.lock` only resolves for it (3.14 since v0.23.0); a venv built with another version is removed, rebuilt and re-synced. Change it together with `hermes_native_repo_version` when a release moves to a new Python. |
+| `hermes_native_uv_tools` | list of dict | no | `[]` | Extra Python CLI tools for the hermes user, installed with `uv tool install --python <python> <name>==<version> --with ...`. Each entry has `name` and `version` (required), `with` (extra packages) and `python` (defaults to `hermes_native_python_version`). A tool whose version, extras or Python differ from `uv tool list` is reinstalled; one dropped from the list stays installed. See Notes. |
 | `hermes_native_uv_extras` | list | no | `[all, discord]` | Extras for `uv sync --extra`. Since v0.23.0 upstream's `all` covers tooling only; messaging platforms (`discord`, `telegram`, ...) are separate extras. The list is recorded in `venv/.ansible-uv-extras`; changing it re-runs the sync. |
 | `hermes_native_workspace_dir` | str | no | `/home/hermes/workspace` | Pre-created directory for repos the agent will work on. |
 | `hermes_native_git_user_name` | str | no | `Hermes` | `git config user.name` for the hermes user. |
@@ -63,6 +64,7 @@ auth boundary, and the API server requires its key on any non-loopback bind).
 | `hermes_native_api_server_traefik_hostname` | str | no | `""` | FQDN Traefik routes to the API server (e.g. `hermes-api.example.com`). Required when `hermes_native_api_server_traefik_enabled: true`. |
 | `hermes_native_nopasswd_sudo` | bool | no | `false` | When true, writes `/etc/sudoers.d/hermes` granting the hermes user passwordless sudo. |
 | `hermes_native_sudo_commands` | list | no | `[]` | Restrict passwordless sudo to specific command paths. When non-empty (and `hermes_native_nopasswd_sudo: true`), only these commands are allowed instead of `ALL`. E.g. `["/usr/bin/systemctl", "/usr/bin/podman"]`. |
+| `hermes_native_soul` | dict | no | `{}` | The full text of `SOUL.md` per profile: key `default` is `~/SOUL.md`, any other key a name from `hermes_native_profiles` (`~/profiles/<name>/SOUL.md`). Written verbatim, mode 0600, as the hermes user; a change restarts `hermes-agent`. A profile left out keeps the `SOUL.md` it has. |
 | `hermes_native_history_enabled` | bool | no | `false` | When true, `hermes-history.timer` commits the agent's `memories/` and `skills/` (the default profile and every profile on disk) into a root-only git repository. See Notes. Turning it off later leaves the timer and the repository in place. |
 | `hermes_native_history_dir` | str | no | `/var/lib/hermes-history` | Git directory of the history repository (root, 0700). Its work tree is the agent's home. |
 | `hermes_native_history_on_calendar` | str | no | `"*:0/15"` | systemd `OnCalendar` expression for `hermes-history.timer`. |
@@ -98,7 +100,9 @@ running Traefik instance with a `conf.d/` file provider is expected (provided by
 2. **Create user and workspace**: creates the `hermes` system user with a home directory and
    the `hermes_native_workspace_dir` for agent repo work.
 3. **Install system packages**: installs `git`, `nodejs`, `npm`, `libatomic` (for the node Hermes' runtime manager stages itself) and build tools via `dnf`.
-4. **Install uv**: downloads and installs `uv` into the hermes user's home.
+4. **Install uv and tools**: downloads and installs `uv` into the hermes user's home, then
+   installs each `hermes_native_uv_tools` entry that `uv tool list` doesn't show at its
+   declared version, extras and Python.
 5. **Install gh CLI**: installs the GitHub CLI via the GitHub RPM repository.
 6. **Clone and build hermes-agent**: clones the source repo (`force: true` to handle
    `package-lock.json` modifications from the dashboard npm build), creates the venv with
@@ -122,14 +126,30 @@ running Traefik instance with a `conf.d/` file provider is expected (provided by
     `api_server_key`, it checks that each key is at least 16 characters, then makes sure the
     line `API_SERVER_KEY=<key>` is in `~/profiles/<name>/.env` (0600, `no_log`), writing as
     the hermes user so a planted symlink can't redirect a root write. Only that line is managed.
-11. **Keep a history of memory and skills**: when `hermes_native_history_enabled: true`,
+11. **Write SOUL.md**: for each `hermes_native_soul` entry, checks the key is `default` or a
+    declared profile, then writes its text to that profile's `SOUL.md` (0600) as the hermes user.
+12. **Keep a history of memory and skills**: when `hermes_native_history_enabled: true`,
     initialises `hermes_native_history_dir`, installs `/usr/local/sbin/hermes-history-snapshot`
     and enables `hermes-history.timer`.
 
 `Restart hermes-agent service` and `Restart hermes-dashboard service` handlers fire when the
-env file, config.yaml, or the respective systemd unit changes.
+env file, config.yaml, a managed `SOUL.md`, or the respective systemd unit changes.
 
 ## Notes
+
+- **SOUL.md**: Hermes reads it when it builds a session's system prompt, so the role restarts
+  the agent on a change rather than leave running sessions on the old text. The text is written
+  byte for byte (no trailing newline is added), so moving an existing file under the role
+  changes nothing if the variable holds the same bytes. Removing a key stops managing that file
+  and leaves it in place.
+- **uv tools**: the drift check compares each entry with its line in
+  `uv tool list --show-with --show-python` (`<name> v<version> [with: a, b] [CPython 3.14.5]`),
+  so write `name` as uv prints it and `with` in the order you want it compared; a `python` of
+  `3.14` matches any 3.14.x. Leaving the Python to uv can make it download an interpreter into
+  `~/.local/share/uv/python`, which this role labels for SELinux. The tools are installed before
+  that step, so the label is applied in the same run. `ansible-lint` and `molecule` are still
+  installed unpinned as before; declaring either here pins it (the pinned install replaces the
+  unpinned one on the first run).
 
 - **Memory and skills history**: the agent's `MEMORY.md`, `USER.md` and skills are standing
   instructions loaded into later sessions, so a change to them is worth seeing.

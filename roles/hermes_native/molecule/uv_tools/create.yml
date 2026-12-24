@@ -1,0 +1,18 @@
+---
+- name: Create
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Ensure the molecule test image is built
+      containers.podman.podman_image:
+        name: localhost/hermes-uv-tools-molecule
+        path: "{{ playbook_dir }}"
+        build:
+          file: "{{ playbook_dir }}/Containerfile"
+        state: build
+
+    - name: Ensure the test container is running
+      containers.podman.podman_container:
+        name: hermes-uv-tools-instance
+        image: localhost/hermes-uv-tools-molecule
+        state: started

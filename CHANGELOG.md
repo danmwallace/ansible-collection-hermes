@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.1] - 2026-12-24
+
 ### Fixed
 
 - `hermes`: the data directory (`hermes_data_dir`, `/opt/hermes/data`) is declared `0700`, not `0750`. The image's entrypoint chmods it to `0700` on every container start (ai01: `700 10000:10000`), so every run after a restart reported a change, the same flip `hermes_native` fixed for its profile directories in 1.10.1. The quadlet stand-in now chowns and chmods its data directory on start as the entrypoint does, so the `quadlet` and `fence` idempotence steps catch a mismatch; the `default` scenario expects `0700`.

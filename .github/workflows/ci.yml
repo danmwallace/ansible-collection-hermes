@@ -122,13 +122,34 @@ jobs:
           printf '#!/bin/sh\nexec sudo -n /usr/bin/podman "$@"\n' > "$RUNNER_TEMP/rootful-podman/podman"
           chmod +x "$RUNNER_TEMP/rootful-podman/podman"
           echo "$RUNNER_TEMP/rootful-podman" >> "$GITHUB_PATH"
+      # Ubuntu confines containers with AppArmor's containers-default profile,
+      # whose quiet `deny mount` rules make systemd exit 255 at boot in an
+      # unprivileged container given CAP_SYS_ADMIN (restic_backup in
+      # danmwallace.linux). The scenarios are written on Fedora hosts, which use
+      # SELinux and no AppArmor, so run them unconfined here as there.
+      - name: Run containers without AppArmor confinement
+        run: |
+          sudo mkdir -p /etc/containers/containers.conf.d
+          printf '[containers]\napparmor_profile = "unconfined"\n' \
+            | sudo tee /etc/containers/containers.conf.d/50-molecule-ci.conf
       - name: Show podman version
         run: podman version
+      # --destroy=never keeps a failed instance around for the step below; the
+      # runner is thrown away after the job, so nothing leaks.
       - name: Run molecule test
         working-directory: ansible_collections/danmwallace/hermes/roles/${{ matrix.role }}
         env:
           SCENARIO: ${{ matrix.scenario }}
-        run: molecule test --scenario-name "$SCENARIO"
+        run: molecule test --scenario-name "$SCENARIO" --destroy=never
+      - name: Show the instances' state and logs on failure
+        if: failure()
+        run: |
+          podman ps --all
+          for c in $(podman ps --all --format '{{.Names}}'); do
+            echo "::group::podman logs $c"
+            podman logs --tail 100 "$c" 2>&1 || true
+            echo "::endgroup::"
+          done
 
   tag-check:
     name: release-tag audit

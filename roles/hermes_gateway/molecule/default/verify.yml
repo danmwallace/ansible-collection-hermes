@@ -22,10 +22,12 @@
     - name: Assert config.yaml holds the managed keys and keeps the Hermes-written ones
       vars:
         cfg: "{{ hermes_gateway_config_contents.content | b64decode | from_yaml }}"
+        # The role default, read from defaults/main.yml so bumping the model keeps verify passing.
+        default_model: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/../../defaults/main.yml') | from_yaml).hermes_default_model.model }}"
       ansible.builtin.assert:
         that:
           - cfg.model.provider == 'anthropic'
-          - cfg.model.default == 'claude-sonnet-4-6'
+          - cfg.model.default == default_model
           - "'model' not in cfg.model"
           - cfg.model.options.reasoning == 'high'
           - cfg._config_version == 53

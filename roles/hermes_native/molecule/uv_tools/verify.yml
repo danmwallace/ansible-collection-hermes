@@ -1,0 +1,69 @@
+---
+- name: Verify
+  hosts: molecule
+  gather_facts: false
+  vars:
+    hermes_native_verify_uv: /home/hermes/.local/bin/uv
+  tasks:
+    - name: List the hermes user's uv tools
+      ansible.builtin.command:
+        argv: ["{{ hermes_native_verify_uv }}", tool, list, --show-with, --show-python]
+      become: true
+      become_user: hermes
+      environment:
+        HOME: /home/hermes
+      register: hermes_native_verify_list
+      changed_when: false
+
+    - name: Check the tool has its pinned version, extras and the agent's Python
+      ansible.builtin.assert:
+        that: >-
+          hermes_native_verify_list.stdout_lines
+          | select('match', 'cowsay v6\.1 \[with: tomli, six==1\.17\.0\] \[CPython 3\.14\.')
+          | list | length == 1
+        fail_msg: "{{ hermes_native_verify_list.stdout_lines }}"
+
+    - name: Run the tool as the hermes user
+      ansible.builtin.command:
+        argv: [/home/hermes/.local/bin/cowsay, -t, moo]
+      become: true
+      become_user: hermes
+      changed_when: false
+
+    - name: Look for an interpreter uv downloaded
+      ansible.builtin.stat:
+        path: /home/hermes/.local/share/uv/python
+      register: hermes_native_verify_uv_python
+
+    - name: Check uv used the system Python instead of downloading one
+      ansible.builtin.assert:
+        that: not hermes_native_verify_uv_python.stat.exists
+        fail_msg: uv downloaded an interpreter into ~/.local/share/uv/python
+
+    - name: Apply the uv tool tasks with another version and no extras
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes_native
+        tasks_from: uv_tools.yml
+      vars:
+        hermes_native_user: hermes
+        hermes_native_uv_tools:
+          - name: cowsay
+            version: "6.0"
+
+    - name: List the uv tools after the change
+      ansible.builtin.command:
+        argv: ["{{ hermes_native_verify_uv }}", tool, list, --show-with, --show-python]
+      become: true
+      become_user: hermes
+      environment:
+        HOME: /home/hermes
+      register: hermes_native_verify_list_after
+      changed_when: false
+
+    - name: Check the drift was caught and the tool reinstalled as declared
+      ansible.builtin.assert:
+        that: >-
+          hermes_native_verify_list_after.stdout_lines
+          | select('match', 'cowsay v6\.0 \[CPython 3\.14\.')
+          | list | length == 1
+        fail_msg: "{{ hermes_native_verify_list_after.stdout_lines }}"

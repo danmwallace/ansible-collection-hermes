@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: MIT
+---
+# Pinned Python CLI tools for the agent (hermes_native_uv_tools), each in its own
+# uv tool venv with its entry points in ~/.local/bin. A tool dropped from the
+# list stays installed; remove it with `uv tool uninstall` as the hermes user.
+- name: List the agent's uv tools with their extras and Python
+  ansible.builtin.command:
+    cmd: "/home/{{ hermes_native_user }}/.local/bin/uv tool list --show-with --show-python"
+  become: true
+  become_user: "{{ hermes_native_user }}"
+  environment:
+    HOME: "/home/{{ hermes_native_user }}"
+  register: _hermes_native_uv_tool_list
+  changed_when: false
+  check_mode: false
+  when: hermes_native_uv_tools | length > 0
+
+# uv prints one "<name> v<version> [with: a, b==1.0] [CPython 3.14.5]" line per
+# tool, keeping the --with packages in the order and spelling they were given.
+# A missing tool, another version, a changed --with list or another Python all
+# leave no matching line, and the tool is reinstalled from scratch. Pinning the
+# Python (by default the agent's) keeps uv from picking, and possibly
+# downloading, an interpreter of its own choice.
+- name: Ensure each declared uv tool is installed as pinned
+  ansible.builtin.command:
+    argv: >-
+      {{ ['/home/' ~ hermes_native_user ~ '/.local/bin/uv', 'tool', 'install', '--reinstall',
+          '--python', _hermes_native_uv_tool_python, _tool.name ~ '==' ~ _tool.version]
+         + (_tool.with | default([]) | map('regex_replace', '^', '--with=') | list) }}
+  become: true
+  become_user: "{{ hermes_native_user }}"
+  environment:
+    HOME: "/home/{{ hermes_native_user }}"
+  loop: "{{ hermes_native_uv_tools }}"
+  loop_control:
+    loop_var: _tool
+    label: "{{ _tool.name }} {{ _tool.version }}"
+  vars:
+    _hermes_native_uv_tool_python: "{{ _tool.python | default(hermes_native_python_version, true) | string }}"
+    _hermes_native_uv_tool_line: >-
+      {{ (_tool.name ~ ' v' ~ _tool.version
+          ~ ((' [with: ' ~ (_tool.with | join(', ')) ~ ']') if _tool.with | default([]) | length > 0 else '')
+          ~ ' [CPython ' ~ _hermes_native_uv_tool_python) | regex_escape ~ '[].]' }}
+  when: >-
+    _hermes_native_uv_tool_list.stdout_lines
+    | select('match', _hermes_native_uv_tool_line)
+    | list | length == 0
+  changed_when: true

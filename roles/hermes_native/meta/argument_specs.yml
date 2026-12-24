@@ -33,6 +33,38 @@ argument_specs:
         description: >-
           Python (major.minor) the venv is built with. Upstream supports one Python per
           release; a venv built with another version is rebuilt and re-synced.
+      hermes_native_uv_tools:
+        type: list
+        elements: dict
+        default: []
+        description: >
+          Extra Python CLI tools installed for the hermes user with `uv tool install`, each in
+          its own venv with its entry points in ~/.local/bin. A tool whose version, extras or
+          Python differ from what is installed is reinstalled. A tool removed from the list
+          stays installed.
+        options:
+          name:
+            type: str
+            required: true
+            description: >-
+              Package name as `uv tool list` prints it (normalised, e.g. ansible-core), or
+              the drift check never matches and the tool is reinstalled on every run.
+          version:
+            type: str
+            required: true
+            description: Exact version, installed as name==version.
+          with:
+            type: list
+            elements: str
+            default: []
+            description: >-
+              Extra packages for the tool's venv, each passed as --with. Compared in the
+              order and spelling given (e.g. jmespath, six==1.17.0).
+          python:
+            type: str
+            description: >-
+              Python the tool's venv uses. Defaults to hermes_native_python_version, the
+              agent's own, so uv doesn't pick or download another.
       hermes_native_uv_extras:
         type: list
         elements: str
@@ -226,6 +258,14 @@ argument_specs:
           hermes_native_nopasswd_sudo is true, the sudoers entry restricts sudo to only these
           commands instead of ALL. Example: ["/usr/bin/systemctl", "/usr/bin/podman"].
           Requires hermes_native_nopasswd_sudo: true to have any effect.
+      hermes_native_soul:
+        type: dict
+        default: {}
+        description: >
+          The full text of SOUL.md per profile, written verbatim (mode 0600, as the hermes user).
+          The key `default` is the default profile (~/SOUL.md); any other key must be a name in
+          hermes_native_profiles (~/profiles/<name>/SOUL.md). A change restarts hermes-agent. A
+          profile left out keeps the SOUL.md it has.
       hermes_native_history_enabled:
         type: bool
         default: false

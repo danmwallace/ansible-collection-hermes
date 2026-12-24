@@ -117,3 +117,16 @@
         - { path: .git/config, content: "[core]\n  repositoryformatversion = 0\n  fsmonitor = touch /var/lib/hermes-history/pwned\n" }
       loop_control:
         label: "{{ item.path }}"
+
+    # Starter SOUL.md files like the ones Hermes writes on first start: the role
+    # replaces the default one and must leave the undeclared research one alone.
+    - name: Ensure starter SOUL.md files exist
+      ansible.builtin.copy:
+        dest: "/home/hermes/{{ item }}"
+        content: "starter soul\n"
+        owner: hermes
+        group: hermes
+        mode: "0644"
+      loop:
+        - SOUL.md
+        - profiles/research/SOUL.md

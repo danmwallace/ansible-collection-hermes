@@ -29,3 +29,15 @@
         tasks_from: history.yml
       vars:
         hermes_native_user: hermes
+
+    - name: Apply the SOUL.md tasks of hermes_native
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes_native
+        tasks_from: soul.yml
+      vars:
+        hermes_native_user: hermes
+        hermes_native_profiles:
+          - name: desktop
+        hermes_native_soul:
+          default: "You are the operator.\n\n## Fences\n\n- Ask first.\n"
+          desktop: "You are the desktop agent; no trailing newline"

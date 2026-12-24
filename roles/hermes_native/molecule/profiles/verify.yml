@@ -44,6 +44,49 @@
         that: (hermes_native_verify_config.content | b64decode | from_yaml).approvals.mode == 'manual'
         quiet: true
 
+    - name: Read the managed and the undeclared SOUL.md files
+      ansible.builtin.slurp:
+        src: "/home/hermes/{{ item }}"
+      loop: [SOUL.md, profiles/desktop/SOUL.md, profiles/research/SOUL.md]
+      register: hermes_native_verify_souls
+
+    - name: Read the managed SOUL.md attributes
+      ansible.builtin.stat:
+        path: "/home/hermes/{{ item }}"
+      loop: [SOUL.md, profiles/desktop/SOUL.md]
+      register: hermes_native_verify_soul_stats
+
+    - name: Check the SOUL.md files hold their text byte for byte and the undeclared one is untouched
+      ansible.builtin.assert:
+        that:
+          - (hermes_native_verify_souls.results[0].content | b64decode) == "You are the operator.\n\n## Fences\n\n- Ask first.\n"
+          - (hermes_native_verify_souls.results[1].content | b64decode) == "You are the desktop agent; no trailing newline"
+          - (hermes_native_verify_souls.results[2].content | b64decode) == "starter soul\n"
+          - hermes_native_verify_soul_stats.results | map(attribute='stat.mode') | unique == ['0600']
+          - hermes_native_verify_soul_stats.results | map(attribute='stat.pw_name') | unique == ['hermes']
+        quiet: true
+
+    - name: Apply a SOUL.md for a profile that isn't declared
+      block:
+        - name: Run the SOUL.md tasks with an unknown key
+          ansible.builtin.include_role:
+            name: danmwallace.hermes.hermes_native
+            tasks_from: soul.yml
+          vars:
+            hermes_native_user: hermes
+            hermes_native_profiles:
+              - name: desktop
+            hermes_native_soul:
+              research: "taken over"
+        - name: Fail, because the undeclared profile was accepted
+          ansible.builtin.fail:
+            msg: a SOUL.md key outside hermes_native_profiles was accepted
+      rescue:
+        - name: Check the failure names the unknown key
+          ansible.builtin.assert:
+            that: ansible_failed_result.msg is search('unknown. research')
+            quiet: true
+
     - name: Apply a key that is too short
       block:
         - name: Run the profile tasks with a short key
@@ -114,6 +157,40 @@
           - hermes_native_verify_target.stat.pw_name == 'root'
           - hermes_native_verify_target.stat.mode == '0600'
           - (hermes_native_verify_target_content.content | b64decode) == 'root-only\n'
+        quiet: true
+
+    - name: Replace the profile SOUL.md with a symlink to the root-only file, as the hermes user
+      ansible.builtin.command:
+        argv: [ln, -sfn, /root/target, /home/hermes/profiles/desktop/SOUL.md]
+      become: true
+      become_user: hermes
+      changed_when: true
+
+    - name: Apply the SOUL.md tasks against the planted symlink
+      block:
+        - name: Run the SOUL.md tasks
+          ansible.builtin.include_role:
+            name: danmwallace.hermes.hermes_native
+            tasks_from: soul.yml
+          vars:
+            hermes_native_user: hermes
+            hermes_native_profiles:
+              - name: desktop
+            hermes_native_soul:
+              desktop: "overwritten through the link"
+      rescue:
+        - name: Note that the SOUL.md write was refused
+          ansible.builtin.debug:
+            msg: refused, as it should be
+
+    - name: Read the root-only target after the SOUL.md run
+      ansible.builtin.slurp:
+        src: /root/target
+      register: hermes_native_verify_target_soul
+
+    - name: Check the root-only file is still untouched
+      ansible.builtin.assert:
+        that: (hermes_native_verify_target_soul.content | b64decode) == 'root-only\n'
         quiet: true
 
     # The profile folder itself, swapped for a symlink to a root-owned folder, must not lead the

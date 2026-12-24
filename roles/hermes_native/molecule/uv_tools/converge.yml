@@ -1,0 +1,16 @@
+---
+- name: Converge
+  hosts: molecule
+  gather_facts: false
+  tasks:
+    - name: Apply the uv tool tasks of hermes_native
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes_native
+        tasks_from: uv_tools.yml
+      vars:
+        hermes_native_user: hermes
+        hermes_native_uv_tools:
+          # Extras out of alphabetical order and one pinned: uv prints them as given.
+          - name: cowsay
+            version: "6.1"
+            with: [tomli, six==1.17.0]

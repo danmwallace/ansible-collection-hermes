@@ -1,0 +1,14 @@
+FROM registry.fedoraproject.org/fedora:45
+# The role installs uv with astral's script into ~/.local/bin; the Fedora package
+# linked there stands in for it, so the scenario doesn't also install ansible-lint
+# and molecule (uv.yml) just to test the tool list. Fedora builds uv with Python
+# downloads set to manual; /etc/uv/uv.toml puts back astral's default
+# (automatic), so verify's no-download check means what it says. python3.14 is
+# the agent's Python (hermes_native_python_version) as a system package, as on
+# ai-master; Fedora 45's default python3 is newer.
+RUN dnf -y -q install python3 python3.14 uv && dnf clean all \
+    && install -d /etc/uv && printf 'python-downloads = "automatic"\n' > /etc/uv/uv.toml \
+    && useradd hermes \
+    && install -d -o hermes -g hermes /home/hermes/.local /home/hermes/.local/bin \
+    && ln -s /usr/bin/uv /home/hermes/.local/bin/uv
+CMD ["sleep", "infinity"]

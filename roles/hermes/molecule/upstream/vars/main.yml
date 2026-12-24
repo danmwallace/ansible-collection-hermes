@@ -1,0 +1,34 @@
+---
+# Role vars shared by prepare, converge and verify.
+_hermes_test_role_defaults: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../defaults/main.yml') | from_yaml }}"
+hermes_test_image_tag: "{{ lookup('ansible.builtin.env', 'HERMES_UPSTREAM_TAG') or _hermes_test_role_defaults.hermes_image_tag }}"
+hermes_test_image: "{{ _hermes_test_role_defaults.hermes_image }}:{{ hermes_test_image_tag }}"
+
+hermes_deploy_mode: quadlet
+hermes_image_tag: "{{ hermes_test_image_tag }}"
+hermes_traefik_enabled: false
+hermes_domain: test.local
+hermes_dashboard_basic_auth_password: test-password-not-for-production  # molecule-test-only: fake value, not a real credential
+# The gateway's API server refuses a key shorter than 16 characters.
+hermes_api_server_key: test-api-key-0123456789abcdef  # molecule-test-only: fake value, not a real credential
+hermes_anthropic_api_key: test-anthropic-key  # molecule-test-only: fake value, not a real credential
+
+hermes_cron_scripts:
+  - name: watchdog.sh
+    content: |
+      #!/usr/bin/env bash
+      # Silent while all is well, like ai01's Google auth watchdog.
+      exit 0
+hermes_cron_jobs:
+  - name: Morning Briefing — test
+    schedule: "0 12 * * *"
+    prompt: |
+      Write a short morning briefing.
+    deliver: local
+    model: claude-sonnet-4-6
+    provider: anthropic
+  - name: Watchdog
+    schedule: "45 11 * * *"
+    script: watchdog.sh
+    no_agent: true
+    deliver: local

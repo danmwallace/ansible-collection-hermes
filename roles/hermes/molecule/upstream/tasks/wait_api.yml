@@ -1,0 +1,14 @@
+---
+# Waits for the API server the gateway runs, then reads what verify checks.
+- name: Wait for the API server on 8642 to answer
+  ansible.builtin.command:
+    argv: [podman, exec, hermes, curl, -s, -o, /dev/null, -w, "%{http_code}", "http://127.0.0.1:8642/health"]
+  register: _hermes_test_health
+  changed_when: false
+  failed_when: false
+  retries: 48
+  delay: 5
+  until: _hermes_test_health.stdout == '200'
+
+- name: Observe the gateway
+  ansible.builtin.include_tasks: observe.yml

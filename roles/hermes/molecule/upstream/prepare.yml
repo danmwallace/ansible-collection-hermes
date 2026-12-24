@@ -1,0 +1,22 @@
+---
+# The instance can pull the image itself, but streaming it from the owner's store
+# saves downloading 4 GB on every run. Remove the cached copy with
+# `podman image rm docker.io/nousresearch/hermes-agent:<tag>`.
+- name: Load the upstream image into the instance
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Ensure the upstream image is in the owner's Podman store
+      containers.podman.podman_image:
+        name: "{{ hermes_test_image }}"
+
+    - name: Stream the image into the instance's Podman store
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail &&
+          podman save {{ hermes_test_image | quote }}
+          | podman exec -i hermes-upstream podman load
+        executable: /bin/bash
+      changed_when: true

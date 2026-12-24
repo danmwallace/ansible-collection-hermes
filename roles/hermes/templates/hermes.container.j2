@@ -19,6 +19,12 @@ ShmSize={{ hermes_shm_size }}
 {% endif %}
 Environment=PUID={{ hermes_uid }}
 Environment=PGID={{ hermes_gid }}
+{% if hermes_gateway_start_on_first_boot | bool %}
+# On a volume without gateway_state.json the image seeds it as running, so the
+# gateway (API server, cron scheduler) starts on first boot instead of waiting
+# to be started by hand. Later boots follow the state Hermes remembers.
+Environment=HERMES_GATEWAY_BOOTSTRAP_STATE=running
+{% endif %}
 {% if hermes_dashboard_enabled %}
 Environment=HERMES_DASHBOARD=1
 Environment=HERMES_DASHBOARD_HOST={{ hermes_dashboard_host }}

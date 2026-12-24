@@ -1,0 +1,12 @@
+---
+- name: Read the job store
+  ansible.builtin.slurp:
+    src: /opt/hermes/data/cron/jobs.json
+  register: _hermes_test_store
+
+- name: Index the stored jobs by name
+  ansible.builtin.set_fact:
+    hermes_test_jobs: "{{ dict(_hermes_test_list | map(attribute='name') | zip(_hermes_test_list)) }}"
+    hermes_test_job_count: "{{ _hermes_test_list | length }}"
+  vars:
+    _hermes_test_list: "{{ (_hermes_test_store.content | b64decode | from_json).jobs }}"

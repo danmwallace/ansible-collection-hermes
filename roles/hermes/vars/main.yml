@@ -14,3 +14,8 @@ _hermes_quadlet_secrets: >-
           'value': hermes_openai_api_key}] if hermes_openai_api_key | length > 0 else [])
      + ([{'name': 'hermes-discord-bot-token', 'env': 'DISCORD_BOT_TOKEN',
           'value': hermes_discord_bot_token}] if hermes_discord_bot_token | length > 0 else []) }}
+
+# The hermes CLI inside the container, as the hermes user the scheduler runs as.
+_hermes_cron_cli: >-
+  {{ [('podman' if hermes_deploy_mode == 'quadlet' else 'docker'),
+      'exec', '--user', 'hermes', hermes_container_name, 'hermes'] }}

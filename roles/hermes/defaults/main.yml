@@ -83,6 +83,27 @@ hermes_default_model: {}
 # Removing a key from hermes_config_extra does not remove it from the host.
 hermes_config_extra: {}
 
+# Start the gateway (and with it the API server and the cron scheduler) on the
+# first boot of a fresh data volume. The image registers the gateway on an empty
+# volume but leaves it down until someone starts it; this sets the image's
+# HERMES_GATEWAY_BOOTSTRAP_STATE=running, which seeds gateway_state.json only when
+# it doesn't exist yet. Later boots follow the state Hermes remembers, so a
+# volume that already has one (ai01) is unaffected, and a gateway stopped on
+# purpose is not started by the seed. Quadlet mode only: compose already runs
+# `gateway run`.
+hermes_gateway_start_on_first_boot: true
+
+# Cron jobs, matched by name and written with `hermes cron` inside the container
+# (see the README). Jobs not listed here are left alone unless
+# hermes_cron_jobs_prune is true.
+hermes_cron_jobs: []
+hermes_cron_jobs_prune: false
+# Scripts for those jobs, kept in {{ hermes_data_dir }}/scripts/ (hermes_uid:hermes_gid).
+# Each: {name, content, mode (default "0750")}.
+hermes_cron_scripts: []
+# How many 5-second waits for the CLI to answer in a just-started container.
+hermes_cron_cli_retries: 24
+
 # Docker image pull policy (always, missing, never, build)
 hermes_pull_policy: missing
 

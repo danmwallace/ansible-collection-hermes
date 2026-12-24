@@ -227,3 +227,8 @@
 - name: Ensure no network fence is left
   ansible.builtin.import_tasks: fence_absent.yml
   when: hermes_deploy_mode == 'quadlet' and not hermes_network_fence_enabled
+
+# Last, so a first deploy has started the container the CLI runs in.
+- name: Ensure the declared cron jobs are present
+  ansible.builtin.import_tasks: cron.yml
+  when: hermes_cron_jobs | length > 0 or hermes_cron_scripts | length > 0 or hermes_cron_jobs_prune | bool

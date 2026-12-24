@@ -1,0 +1,28 @@
+---
+# Cron jobs live in the data volume (cron/jobs.json) and are written through the
+# hermes CLI inside the container, as the hermes user the scheduler runs as: a
+# root-run CLI would leave jobs.json owned by root and the scheduler unable to
+# rewrite it. The CLI needs a running container, which on a first deploy has
+# only just been started, so wait until it answers before handing over.
+- name: Wait until the hermes CLI answers in the container
+  ansible.builtin.command:
+    argv: "{{ _hermes_cron_cli + ['cron', 'list'] }}"
+  register: _hermes_cron_ready
+  changed_when: false
+  retries: "{{ hermes_cron_cli_retries }}"
+  delay: 5
+  until: _hermes_cron_ready.rc == 0
+  become: true
+  when: not ansible_check_mode
+
+- name: Ensure the declared Hermes cron jobs and scripts are present
+  danmwallace.hermes.hermes_cron:
+    home: "{{ hermes_data_dir }}"
+    command: "{{ _hermes_cron_cli }}"
+    owner: "{{ hermes_uid }}"
+    group: "{{ hermes_gid }}"
+    scripts: "{{ hermes_cron_scripts }}"
+    jobs: "{{ hermes_cron_jobs }}"
+    prune: "{{ hermes_cron_jobs_prune }}"
+  become: true
+  register: _hermes_cron_result

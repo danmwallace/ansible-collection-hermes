@@ -1,0 +1,31 @@
+---
+- name: Create molecule instance
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    # Same image as the quadlet scenario, built from its Containerfile.
+    - name: Ensure the systemd + Podman instance image is built
+      containers.podman.podman_image:
+        name: localhost/hermes-molecule-quadlet
+        tag: "44"
+        path: "{{ playbook_dir }}/../quadlet"
+        build:
+          file: "{{ playbook_dir }}/../quadlet/Containerfile"
+
+    - name: Start hermes-upstream with systemd as PID 1
+      containers.podman.podman_container:
+        name: hermes-upstream
+        image: localhost/hermes-molecule-quadlet:44
+        state: started
+        command: /sbin/init
+        systemd: always
+        privileged: true
+        volumes:
+          - hermes-upstream-storage:/var/lib/containers
+
+    - name: Wait for systemd in hermes-upstream to finish booting
+      ansible.builtin.command:
+        argv: [podman, exec, hermes-upstream, systemctl, is-system-running, --wait]
+      register: hermes_test_boot
+      changed_when: false
+      failed_when: hermes_test_boot.stdout not in ['running', 'degraded']

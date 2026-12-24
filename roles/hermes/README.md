@@ -48,6 +48,11 @@ The dashboard is accessible at `hermes-<inventory_hostname>.<hermes_domain>` and
 | `hermes_discord_allowed_channels` | list | no | `[]` | Discord channel IDs the bot responds in. Empty means every channel the bot can see. |
 | `hermes_default_model` | dict | no | `{}` | Global model merged into the live `config.yaml` as `model.provider` and `model.default` (plus `base_url` and `api_key` when `base_url` is set). Accepts `provider`, `model`, and optionally `base_url` and `api_key`. Empty leaves `model` alone. See **config.yaml**. |
 | `hermes_config_extra` | dict | no | `{}` | Dict merged recursively into the live `config.yaml` after `hermes_default_model`. Removing a key here does not remove it from the host. See **config.yaml**. |
+| `hermes_gateway_start_on_first_boot` | bool | no | `true` | `quadlet` mode only. Start the gateway (API server, cron scheduler) on the first boot of a fresh data volume. See **Gateway on a fresh volume**. |
+| `hermes_cron_jobs` | list | no | `[]` | Cron jobs, matched by name and written with `hermes cron` inside the container. See **Cron jobs**. |
+| `hermes_cron_jobs_prune` | bool | no | `false` | Remove cron jobs that are not in `hermes_cron_jobs`, including jobs made from chat. |
+| `hermes_cron_scripts` | list | no | `[]` | Scripts for those jobs, kept in `{{ hermes_data_dir }}/scripts/` (`hermes_uid:hermes_gid`). Each: `name`, `content`, `mode` (default `"0750"`). |
+| `hermes_cron_cli_retries` | int | no | `24` | How many 5-second waits for the `hermes` CLI to answer in a just-started container before the cron task fails. |
 | `hermes_pull_policy` | str | no | `missing` | Image pull policy for `docker_compose_v2` (`always`, `missing`, `never`, `build`). |
 | `hermes_skip_compose` | bool | no | `false` | Skip the `docker_compose_v2` deploy task and its handler. Set `true` in Molecule/CI environments without Docker access. |
 | `hermes_network_fence_enabled` | bool | no | `false` | `quadlet` mode only. Put hermes on its own network and load host nftables rules so it can start connections only to public addresses (see **Network fence**). |
@@ -89,6 +94,7 @@ None declared in `meta/main.yml`. In practice the target host needs Docker insta
 7. Merges `hermes_default_model` and `hermes_config_extra` into the live `data/config.yaml` and writes it only when the result differs (see **config.yaml**).
 8. Brings the stack up via `community.docker.docker_compose_v2` (skipped when `hermes_skip_compose: true`).
 9. `quadlet` mode: creates a Podman secret for each enabled credential (`hermes-dashboard-password`, `hermes-api-server-key`, `hermes-anthropic-api-key`, `hermes-openai-api-key`, `hermes-discord-bot-token`; `no_log`) and writes `hermes.container`, which references them as `Secret=<name>,type=env,target=<VAR>`. The unit and the service systemd generates from it are world-readable, so no secret value is written into them. `podman_secret` compares the stored value and recreates a secret only when it changed, which notifies `Restart hermes`. A secret whose variable is later emptied is left in Podman's store, unreferenced; remove it with `podman secret rm`.
+10. When `hermes_cron_jobs`, `hermes_cron_scripts` or `hermes_cron_jobs_prune` is set: waits for the `hermes` CLI to answer in the container, then writes the scripts and creates, edits, pauses, resumes or (with pruning) removes jobs so they match (see **Cron jobs**).
 
 A change to `data/.env`, `config.yaml` or (in `quadlet` mode) the Quadlet unit notifies `Restart hermes`, which restarts hermes once at the end of the play however many of them changed: `systemctl restart hermes.service` in `quadlet` mode, a compose restart in `docker` mode (skipped when `hermes_skip_compose: true`). Hermes reads `data/.env` only at start, so without the restart a changed value would sit on disk unused. A `docker-compose.yml` change restarts only the compose project, since nothing else reads it. In `quadlet` mode the restart is skipped when `hermes.service` wasn't running before the run (first deploy, or it had stopped): the role's start already picked up every change.
 
@@ -114,6 +120,71 @@ Traefik has to join `hermes.network` to reach the dashboard and API: with `danmw
 The fence is about addresses, not names. A public address that leads back into your network (a router port-forward with hairpin NAT, a tunnel to an internal service) is reachable through it.
 
 The `fence` Molecule scenario runs the real units in the same instance as `quadlet`, with a Traefik stand-in on the bridge and a fake LAN host behind a veth pair. It checks that the stand-in reaches every target and hermes reaches none but DNS. It also checks that stopping the fence stops hermes, that the watchdog stops hermes when a table goes, that a blocked-list change reloads without a restart, and that turning the fence off removes all of it.
+
+## Gateway on a fresh volume
+
+The image runs the gateway, and with it the API server on `hermes_api_server_port` and the cron scheduler, as an s6 service that starts only when the state Hermes keeps in `data/gateway_state.json` says it was running. On an empty data volume there is no such file, so the gateway is registered but left down: `logs/container-boot.log` says `profile=default prior_state=None action=registered` and `s6-svstat /run/hermes-service/gateway-default` says `down (not started yet)`. The dashboard comes up, the API never does, and no cron job fires. Reproduced on hypr-test with v0.23.6, the version ai01 pins. v1.0.8 behaves the same at boot, but its interactive `hermes` process (the image's default command) happens to start the gateway a few seconds later.
+
+`hermes_gateway_start_on_first_boot` (default `true`) adds `Environment=HERMES_GATEWAY_BOOTSTRAP_STATE=running` to the unit. The image's entrypoint then writes `gateway_state.json` as `running`, but only when the file doesn't exist, before the boot reconciler reads it. So:
+
+- a fresh volume gets the gateway, the API and the scheduler on the first boot (`prior_state=running action=started`);
+- a volume that already has the file follows what it says. ai01's remembers `running` and is unaffected, apart from the one restart the unit change causes;
+- a gateway stopped on purpose (`hermes gateway stop`, or from the dashboard) is not restarted by the boot reconciler (`prior_state=stopped action=registered`). On v0.23.6 it stays down. v1.0.8's interactive `hermes` process starts it again a few seconds later, with or without this setting; that is the image's behaviour, not the role's.
+
+The other fix, `Exec=gateway run` (what the compose template does), doesn't start a second gateway on v0.23.6 either: in the s6 image that command hands the gateway to the same supervised slot. But it starts the gateway on every boot, overriding a deliberate stop, and replaces the image's default command. The variable is the image's own contract for this case. Compose mode is unchanged, since it already runs `gateway run`.
+
+The `upstream` Molecule scenario runs the real image in the role's unit on a fresh volume and checks that the first boot starts exactly one gateway and the API answers, that a restart keeps exactly one, and that the reconciler leaves a stopped gateway stopped. With the setting off on v0.23.6 its first check fails: `prior_state=None action=registered`, gateway down, nothing on 8642.
+
+## Cron jobs
+
+Hermes keeps its cron jobs in `data/cron/jobs.json`, inside the volume, so a host rebuilt from an empty data directory loses every job made by hand. `hermes_cron_jobs` declares them in the inventory:
+
+```yaml
+hermes_cron_scripts:
+  - name: disk_check.sh
+    content: |
+      #!/usr/bin/env bash
+      df -h / | awk 'NR==2 && $5+0 > 90 {print "Disk at " $5}'
+hermes_cron_jobs:
+  - name: Morning briefing
+    schedule: "0 12 * * *"
+    prompt: |
+      Summarise my calendar and unread mail.
+    deliver: discord:123456789012345678
+    model: claude-sonnet-4-6
+    provider: anthropic
+  - name: Disk watchdog
+    schedule: "*/30 * * * *"
+    script: disk_check.sh
+    no_agent: true
+    deliver: discord:123456789012345678
+```
+
+| Key | Required | Default | Description |
+| --- | --- | --- | --- |
+| `name` | yes | — | The key jobs are matched by. Unique. |
+| `schedule` | yes | — | A cron expression (recommended) or another form Hermes accepts. Interval forms are stored normalised (`every 2h` becomes `every 120m`); write them the way Hermes stores them, or the module warns that the job changes on every run. |
+| `prompt` | no | unmanaged | The prompt the agent runs. Compared without leading and trailing whitespace. |
+| `script` | no | unmanaged | File name in `scripts/` (Hermes refuses paths). With `no_agent` the script is the job; otherwise its stdout is added to the prompt. |
+| `no_agent` | no | `false` | Run the script without the LLM and deliver its stdout as is. |
+| `deliver` | no | unmanaged | Delivery target, such as `local` or `discord:<channel id>`. Use an explicit target: `origin` means nothing when the CLI makes the job. |
+| `skills` | no | unmanaged | Skills loaded before the prompt, in order. |
+| `model`, `provider` | no | unmanaged | Model (and its provider) pinned to the job. |
+| `workdir` | no | unmanaged | Absolute path inside the container the job runs from. |
+| `enabled` | no | `true` | `false` pauses the job, `true` resumes it. |
+
+How it works (`danmwallace.hermes.hermes_cron`, run as root on the host):
+
+- **Writes go through the CLI.** `hermes cron create`, `edit`, `pause`, `resume` and `remove` run in the container with `podman exec --user hermes` (`docker exec` in compose mode), as the user the scheduler runs as. A root-run CLI would leave `jobs.json` owned by root, and the scheduler could no longer save run state.
+- **Reads come from the store.** `hermes cron list` has no machine-readable output, so the module reads `cron/jobs.json` read-only to compare.
+- **Idempotent.** A job that is missing is created. One whose managed fields differ is edited in place: it keeps its id, run history, `origin` and the fields the role doesn't manage. One that matches is left alone, and the run reports no change. After writing, the module reads the store back and warns if a field still differs.
+- **Unmanaged fields.** `name`, `schedule`, `no_agent` and `enabled` are always managed. The other keys are managed only when set: leave one out to keep what the job has, and set it to `""` (or `skills: []`) to clear it.
+- **Jobs you didn't declare are left alone**, including the ones made from chat. `hermes_cron_jobs_prune: true` removes every job whose name isn't declared.
+- **Not managed:** fields the CLI can't set, such as `enabled_toolsets`. A job the role creates gets Hermes' default tool set; one it edits keeps its own.
+- **Scripts** in `hermes_cron_scripts` are written before any job, since the CLI refuses a job whose script doesn't exist. Scripts not listed are left alone. The data directory belongs to the agent, so every read and write below it is made relative to an open directory with `O_NOFOLLOW`, and a script is written to a temporary name and renamed into place. A symlink planted at `scripts/` or at a script can't redirect a root write. Don't put secrets in a script; read them from the environment.
+- The CLI needs the container running. On a first deploy the role waits for it to answer (`hermes_cron_cli_retries`). In check mode it only reads the store and reports what it would do.
+
+The `upstream` Molecule scenario covers creating the jobs and a script, a re-run with no change (Molecule's idempotence step), editing a job's schedule and prompt and pausing another (ids kept), a re-run of that with no change, a hand-made job surviving, pruning it, and check mode.
 
 ## config.yaml
 

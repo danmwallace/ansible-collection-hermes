@@ -1,0 +1,43 @@
+---
+# The real upstream image (hermes_image_tag from the role defaults, or
+# HERMES_UPSTREAM_TAG) in the role's Quadlet unit, on a fresh data volume:
+# the gateway and its API server must come up on first boot (exactly once), and the declared
+# cron jobs must be created, left alone on a re-run, edited in place and pruned
+# through the real `hermes cron` CLI. Same systemd + rootful Podman instance as
+# the quadlet scenario, under its own names so the two can run side by side.
+# Heavy: the image (about 4 GB) is pulled into the owner's Podman store once
+# and streamed into the instance on every run. Local only; CI runs no Molecule.
+# Keep this run out of the owner's ~/.ansible; see .config/molecule/collections.yml.
+prerun: false
+dependency:
+  name: galaxy
+  options:
+    force: true
+    collections-path: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home/collections
+    requirements-file: ${MOLECULE_PROJECT_DIRECTORY}/../../.config/molecule/collections.yml
+ansible:
+  env:
+    ANSIBLE_HOME: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home
+    ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_EPHEMERAL_DIRECTORY}/ansible_home/collections:${HOME}/.ansible/collections:/usr/share/ansible/collections
+provisioner:
+  name: ansible
+  # Run the molecule-notest tasks too: the real enable-and-start task is the
+  # point of this scenario.
+  options:
+    skip-tags: notest
+  inventory:
+    hosts:
+      all:
+        hosts:
+          hermes-upstream:
+            ansible_connection: containers.podman.podman
+scenario:
+  test_sequence:
+    - dependency
+    - destroy
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - verify
+    - destroy

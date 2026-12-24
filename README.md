@@ -58,6 +58,12 @@ collections:
                   - "123456789012345678"
 ```
 
+## Modules
+
+| Module | Description |
+| --- | --- |
+| `danmwallace.hermes.hermes_cron` | Declare Hermes cron jobs (matched by name, written with the `hermes cron` CLI) and the scripts they run. Used by the `hermes` role's `hermes_cron_jobs`. |
+
 ## Testing
 
 The Molecule scenarios under `roles/*/molecule/` use fake credentials on purpose; each one is marked `# molecule-test-only`.

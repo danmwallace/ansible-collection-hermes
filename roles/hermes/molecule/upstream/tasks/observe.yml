@@ -1,0 +1,40 @@
+---
+- name: Probe the API server once
+  ansible.builtin.command:
+    argv: [podman, exec, hermes, curl, -s, -o, /dev/null, -w, "%{http_code}", "http://127.0.0.1:8642/health"]
+  register: _hermes_test_probe
+  changed_when: false
+  failed_when: false
+
+- name: Read the gateway slot's supervision state
+  ansible.builtin.command:
+    argv: [podman, exec, hermes, /command/s6-svstat, /run/hermes-service/gateway-default]
+  register: _hermes_test_svstat
+  changed_when: false
+
+# The gateway's own process, not the supervisor or a shell around it.
+- name: List the gateway processes in the container
+  ansible.builtin.command:
+    argv: [podman, exec, hermes, pgrep, -f, "^/opt/hermes/.venv/bin/python .* gateway run"]
+  register: _hermes_test_gateways
+  changed_when: false
+  failed_when: _hermes_test_gateways.rc not in [0, 1]
+
+- name: Read the container boot log
+  ansible.builtin.command:
+    argv: [cat, /opt/hermes/data/logs/container-boot.log]
+  register: _hermes_test_bootlog
+  changed_when: false
+
+- name: Record what the gateway is doing
+  ansible.builtin.set_fact:
+    hermes_test_svstat: "{{ _hermes_test_svstat.stdout }}"
+    hermes_test_gateway_count: "{{ _hermes_test_gateways.stdout_lines | length }}"
+    hermes_test_api_up: "{{ _hermes_test_probe.stdout == '200' }}"
+    hermes_test_default_boots: "{{ _hermes_test_bootlog.stdout_lines | select('search', 'profile=default ') | list }}"
+
+- name: Show what the gateway is doing
+  ansible.builtin.debug:
+    msg: >-
+      api_up={{ hermes_test_api_up }} gateways={{ hermes_test_gateway_count }}
+      svstat={{ hermes_test_svstat }} last_boot={{ hermes_test_default_boots | last | default('') }}

@@ -175,6 +175,88 @@ argument_specs:
           from the host. Empty (the default) leaves the file alone.
         type: dict
         default: {}
+      hermes_gateway_start_on_first_boot:
+        type: bool
+        default: true
+        description:
+          - Quadlet mode only. Sets HERMES_GATEWAY_BOOTSTRAP_STATE=running, so on a fresh data volume the
+            image starts the gateway (API server, cron scheduler) on first boot instead of leaving it down.
+          - Only seeds gateway_state.json when it doesn't exist; later boots follow the state Hermes remembers.
+      hermes_cron_jobs:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Cron jobs, matched by name and written with `hermes cron` in the container as the hermes user.
+          - A missing job is created, a differing one is edited in place, a matching one is left alone.
+          - name, schedule, no_agent and enabled are always managed; other fields only when set, and an
+            empty value (skills []) clears one.
+        options:
+          name:
+            type: str
+            required: true
+            description: Job name; the key jobs are matched by. Unique.
+          schedule:
+            type: str
+            required: true
+            description: Cron expression (recommended) or another schedule form Hermes accepts, as Hermes stores it.
+          prompt:
+            type: str
+            description: The prompt the agent runs.
+          script:
+            type: str
+            description: File name of a script in hermes_data_dir/scripts/ (see hermes_cron_scripts).
+          no_agent:
+            type: bool
+            default: false
+            description: Run the script without the LLM and deliver its stdout as is.
+          deliver:
+            type: str
+            description: Delivery target, such as local or discord:<channel id>.
+          skills:
+            type: list
+            elements: str
+            description: Skills loaded before the prompt.
+          model:
+            type: str
+            description: Model pinned to the job.
+          provider:
+            type: str
+            description: Provider for model.
+          workdir:
+            type: str
+            description: Absolute path inside the container the job runs from.
+          enabled:
+            type: bool
+            default: true
+            description: false keeps the job paused.
+      hermes_cron_jobs_prune:
+        type: bool
+        default: false
+        description: Remove cron jobs that are not in hermes_cron_jobs, including ones made from chat.
+      hermes_cron_scripts:
+        type: list
+        elements: dict
+        default: []
+        description:
+          - Scripts kept in hermes_data_dir/scripts/, owned by hermes_uid:hermes_gid. Unlisted scripts are left alone.
+        options:
+          name:
+            type: str
+            required: true
+            description: Plain file name.
+          content:
+            type: str
+            required: true
+            description: The script. Read secrets from the environment rather than writing them here.
+          mode:
+            type: raw
+            default: "0750"
+            description: File mode.
+      hermes_cron_cli_retries:
+        type: int
+        default: 24
+        description: How many 5-second waits for the hermes CLI to answer in a just-started container.
       hermes_pull_policy:
         description: >-
           Image pull policy passed to docker_compose_v2.

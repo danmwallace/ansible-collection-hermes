@@ -1,0 +1,275 @@
+---
+# Each step re-applies the role (or the module) with one change and checks the
+# job store and the gateway. Job ids must survive an edit: a job is edited in
+# place, never removed and re-created.
+- name: Check the first boot of a fresh volume
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wait for the API and observe the gateway
+      ansible.builtin.include_tasks: tasks/wait_api.yml
+
+    - name: Read the rendered Quadlet unit
+      ansible.builtin.slurp:
+        src: /etc/containers/systemd/hermes.container
+      register: _hermes_test_unit
+
+    # Without the seed the first line reads prior_state=None action=registered
+    # and the gateway stays down (v0.23.x), or comes up only once something else
+    # starts it (v1.0.x's interactive CLI does).
+    - name: Assert the gateway started on the first boot, once, and the API answers
+      ansible.builtin.assert:
+        that:
+          - "'Environment=HERMES_GATEWAY_BOOTSTRAP_STATE=running' in (_hermes_test_unit.content | b64decode)"
+          - hermes_test_default_boots | length == 1
+          - "'prior_state=running action=started' in hermes_test_default_boots[0]"
+          - hermes_test_svstat is match('up ')
+          - hermes_test_gateway_count | int == 1
+          - hermes_test_api_up | bool
+
+- name: Check the converged cron jobs
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the jobs
+      ansible.builtin.include_tasks: tasks/read_jobs.yml
+
+    - name: Stat the store and the script
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /opt/hermes/data/cron/jobs.json
+        - /opt/hermes/data/scripts/watchdog.sh
+      register: _hermes_test_stats
+
+    - name: Assert both jobs are stored as declared, by the hermes user
+      ansible.builtin.assert:
+        that:
+          - hermes_test_job_count | int == 2
+          - _briefing.schedule.expr == '0 12 * * *'
+          - _briefing.prompt | trim == 'Write a short morning briefing.'
+          - _briefing.deliver == 'local'
+          - _briefing.model == 'claude-sonnet-4-6'
+          - _briefing.provider == 'anthropic'
+          - not _briefing.no_agent
+          - _watchdog.schedule.expr == '45 11 * * *'
+          - _watchdog.script == 'watchdog.sh'
+          - _watchdog.no_agent
+          - _watchdog.enabled
+          - _hermes_test_stats.results[0].stat.uid == 10000
+          - _hermes_test_stats.results[1].stat.uid == 10000
+          - _hermes_test_stats.results[1].stat.mode == '0750'
+      vars:
+        _briefing: "{{ hermes_test_jobs['Morning Briefing — test'] }}"
+        _watchdog: "{{ hermes_test_jobs['Watchdog'] }}"
+
+    - name: Keep the job ids
+      ansible.builtin.set_fact:
+        hermes_test_briefing_id: "{{ hermes_test_jobs['Morning Briefing — test'].id }}"
+        hermes_test_watchdog_id: "{{ hermes_test_jobs['Watchdog'].id }}"
+
+    # Made from chat in real life; the role must leave it alone by default.
+    - name: Ensure a job the role does not manage exists
+      ansible.builtin.command:
+        argv: [podman, exec, --user, hermes, hermes, hermes, cron, create, --name=Unmanaged, --deliver=local, --, "0 3 * * *", Made by hand.]
+      changed_when: true
+
+    - name: Ask the module, in check mode, for a new job
+      danmwallace.hermes.hermes_cron:
+        home: /opt/hermes/data
+        command: [podman, exec, --user, hermes, hermes, hermes]
+        jobs:
+          - name: Not yet
+            schedule: "0 4 * * *"
+            prompt: Only in check mode.
+      check_mode: true
+      register: _hermes_test_check
+
+    - name: Read the jobs
+      ansible.builtin.include_tasks: tasks/read_jobs.yml
+
+    - name: Assert check mode reported the job without creating it
+      ansible.builtin.assert:
+        that:
+          - _hermes_test_check is changed
+          - _hermes_test_check.jobs[0].action == 'created'
+          - "'Not yet' not in hermes_test_jobs"
+          - hermes_test_job_count | int == 3
+
+- name: Change the schedule and prompt of one job and pause the other
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with the jobs changed
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_cron_jobs:
+          - name: Morning Briefing — test
+            schedule: "30 12 * * *"
+            prompt: Write a longer morning briefing.
+            deliver: local
+            model: claude-sonnet-4-6
+            provider: anthropic
+          - name: Watchdog
+            schedule: "45 11 * * *"
+            script: watchdog.sh
+            no_agent: true
+            deliver: local
+            enabled: false
+
+- name: Check the jobs were edited in place
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the jobs
+      ansible.builtin.include_tasks: tasks/read_jobs.yml
+
+    - name: Assert the edits, the kept ids and the untouched job
+      ansible.builtin.assert:
+        that:
+          - _hermes_cron_result is changed
+          - _hermes_cron_result.jobs | selectattr('action', 'eq', 'updated') | map(attribute='name') | sort
+            == ['Morning Briefing — test', 'Watchdog']
+          - (_hermes_cron_result.jobs | selectattr('name', 'eq', 'Morning Briefing — test') | first).fields | sort
+            == ['prompt', 'schedule']
+          - _briefing.id == hermes_test_briefing_id
+          - _briefing.schedule.expr == '30 12 * * *'
+          - _briefing.prompt == 'Write a longer morning briefing.'
+          - _watchdog.id == hermes_test_watchdog_id
+          - not _watchdog.enabled
+          - "'Unmanaged' in hermes_test_jobs"
+      vars:
+        _briefing: "{{ hermes_test_jobs['Morning Briefing — test'] }}"
+        _watchdog: "{{ hermes_test_jobs['Watchdog'] }}"
+
+- name: Re-apply the changed jobs
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with the same changed jobs
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_cron_jobs:
+          - name: Morning Briefing — test
+            schedule: "30 12 * * *"
+            prompt: Write a longer morning briefing.
+            deliver: local
+            model: claude-sonnet-4-6
+            provider: anthropic
+          - name: Watchdog
+            schedule: "45 11 * * *"
+            script: watchdog.sh
+            no_agent: true
+            deliver: local
+            enabled: false
+
+- name: Check an unchanged run changes nothing
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Assert the module reported no change
+      ansible.builtin.assert:
+        that:
+          - _hermes_cron_result is not changed
+          - _hermes_cron_result.jobs | map(attribute='action') | unique == ['unchanged']
+
+- name: Prune jobs that are not declared
+  hosts: all
+  gather_facts: false
+  vars_files:
+    - vars/main.yml
+  tasks:
+    - name: Apply hermes role with pruning on
+      ansible.builtin.include_role:
+        name: danmwallace.hermes.hermes
+      vars:
+        hermes_cron_jobs_prune: true
+
+- name: Check only the undeclared job was removed
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Read the jobs
+      ansible.builtin.include_tasks: tasks/read_jobs.yml
+
+    - name: Assert the prune, and the converge values back on the declared jobs
+      ansible.builtin.assert:
+        that:
+          - _hermes_cron_result.jobs | selectattr('action', 'eq', 'removed') | map(attribute='name') | list == ['Unmanaged']
+          - hermes_test_jobs.keys() | sort == ['Morning Briefing — test', 'Watchdog']
+          - hermes_test_jobs['Morning Briefing — test'].id == hermes_test_briefing_id
+          - hermes_test_jobs['Morning Briefing — test'].schedule.expr == '0 12 * * *'
+          - hermes_test_jobs['Watchdog'].enabled
+
+- name: Check a restart on a volume that remembers a running gateway
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Restart hermes
+      ansible.builtin.systemd_service:
+        name: hermes.service
+        state: restarted
+
+    - name: Wait until the new container has booted
+      ansible.builtin.command:
+        argv: [grep, -c, "profile=default ", /opt/hermes/data/logs/container-boot.log]
+      register: _hermes_test_boots
+      changed_when: false
+      failed_when: false
+      retries: 24
+      delay: 5
+      until: _hermes_test_boots.stdout | int == 2
+
+    - name: Wait for the API and observe the gateway
+      ansible.builtin.include_tasks: tasks/wait_api.yml
+
+    # The seed only applies to a volume without gateway_state.json; here the
+    # remembered state starts the one supervised gateway, and nothing starts a second.
+    - name: Assert one gateway, started from the remembered state
+      ansible.builtin.assert:
+        that:
+          - "'prior_state=running action=started' in hermes_test_default_boots[-1]"
+          - hermes_test_gateway_count | int == 1
+          - hermes_test_api_up | bool
+
+- name: Check the bootstrap setting does not restart a gateway stopped on purpose
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Stop the gateway the way an operator would
+      ansible.builtin.command:
+        argv: [podman, exec, --user, hermes, hermes, hermes, gateway, stop]
+      changed_when: true
+
+    - name: Restart hermes
+      ansible.builtin.systemd_service:
+        name: hermes.service
+        state: restarted
+
+    - name: Wait until the new container has booted
+      ansible.builtin.command:
+        argv: [grep, -c, "profile=default ", /opt/hermes/data/logs/container-boot.log]
+      register: _hermes_test_boots
+      changed_when: false
+      failed_when: false
+      retries: 24
+      delay: 5
+      until: _hermes_test_boots.stdout | int == 3
+
+    - name: Observe the gateway
+      ansible.builtin.include_tasks: tasks/observe.yml
+
+    # The boot reconciler must follow the remembered stop rather than the seed.
+    # Whether the gateway then stays down is up to the image: v0.23.x leaves it
+    # down, v1.0.x's interactive hermes process starts it again on its own,
+    # with or without the bootstrap setting.
+    - name: Assert the reconciler kept the gateway stopped
+      ansible.builtin.assert:
+        that:
+          - "'prior_state=stopped action=registered' in hermes_test_default_boots[-1]"

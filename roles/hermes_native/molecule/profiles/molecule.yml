@@ -28,6 +28,10 @@ provisioner:
             ansible_python_interpreter: /usr/bin/python3
 scenario:
   test_sequence:
+    # Without dependency the collection under test is never installed into
+    # ANSIBLE_HOME, so converge resolves danmwallace.hermes from whatever copy
+    # sits in ~/.ansible/collections (or, on a CI runner, fails to find it).
+    - dependency
     - destroy
     - create
     - prepare

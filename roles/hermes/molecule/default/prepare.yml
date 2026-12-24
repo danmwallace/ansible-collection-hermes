@@ -12,7 +12,7 @@
         state: directory
         owner: "10000"
         group: "10000"
-        mode: "0750"
+        mode: "0700"
 
     - name: Seed an app-written config.yaml
       ansible.builtin.copy:

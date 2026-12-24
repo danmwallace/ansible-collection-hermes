@@ -10,7 +10,7 @@
         - path: /opt/hermes
           mode: "0755"
         - path: /opt/hermes/data
-          mode: "0750"
+          mode: "0700"
       register: hermes_dirs
 
     - name: Assert directories exist with correct mode

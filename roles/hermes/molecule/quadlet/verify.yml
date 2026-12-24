@@ -50,6 +50,20 @@
         hermes_test_dashboard_password: test-password-not-for-production  # molecule-test-only: fake value, not a real credential
         hermes_test_unit_texts: "{{ _hermes_test_units.results | map(attribute='content') | map('b64decode') | list }}"
 
+    # The stand-in, like the image's entrypoint, sets this on every start; the
+    # idempotence step passing proves the role asks for the same.
+    - name: Stat the data directory
+      ansible.builtin.stat:
+        path: /opt/hermes/data
+      register: _hermes_test_data_dir
+
+    - name: Assert the data directory is as the entrypoint leaves it
+      ansible.builtin.assert:
+        that:
+          - _hermes_test_data_dir.stat.mode == '0700'
+          - _hermes_test_data_dir.stat.uid == 10000
+          - _hermes_test_data_dir.stat.gid == 10000
+
     - name: Keep the baseline start count
       ansible.builtin.set_fact:
         hermes_test_baseline: "{{ hermes_test_starts | int }}"

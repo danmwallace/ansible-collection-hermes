@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CI: a `molecule` job runs the roles' molecule scenarios on every push to `main` and every PR, one matrix entry per `roles/<role>/molecule/<scenario>` with `fail-fast` off. A PR runs only the scenarios of roles it touches (and of roles that call a touched role by FQCN); changes to `galaxy.yml`, `plugins/`, `.config/molecule/`, the workflow or `.github/scripts/molecule_matrix.py` run them all. Podman runs rootful on the runner, since the Quadlet scenarios run Podman inside privileged systemd containers. Until now molecule only ran locally.
+
+### Fixed
+
+- Molecule: `hermes_gateway` verify reads the expected `model.default` from `hermes_default_model` in the role defaults instead of asserting `claude-sonnet-4-6`, so changing the default model no longer breaks verify.
+
 ## [1.19.1] - 2026-12-24
 
 ### Fixed

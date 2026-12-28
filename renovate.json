@@ -14,12 +14,13 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Role defaults annotated with '# renovate: datasource=<ds> depName=<name> [packageName=<pkg>] [versioning=<v>] [extractVersion=<re>]' on the line above the pin; also catches tag@sha256 digest pins",
+      "description": "Role defaults, and the matching argument_specs default: lines, annotated with '# renovate: datasource=<ds> depName=<name> [packageName=<pkg>] [versioning=<v>] [extractVersion=<re>]' on the line above the pin; also catches tag@sha256 digest pins. Annotating both files puts both in the same PR, so the argument_specs drift check stays green",
       "managerFilePatterns": [
-        "/^roles/[^/]+/defaults/main\\.ya?ml$/"
+        "/^roles/[^/]+/defaults/main\\.ya?ml$/",
+        "/^roles/[^/]+/meta/argument_specs\\.ya?ml$/"
       ],
       "matchStrings": [
-        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+packageName=(?<packageName>\\S+))?(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?\\s*\\n[A-Za-z0-9_]+:\\s*[\"']?(?<currentValue>[^\\s\"'@#]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"
+        "#\\s*renovate:\\s*datasource=(?<datasource>\\S+)\\s+depName=(?<depName>\\S+)(?:\\s+packageName=(?<packageName>\\S+))?(?:\\s+versioning=(?<versioning>\\S+))?(?:\\s+extractVersion=(?<extractVersion>\\S+))?[ \\t]*\\n[ \\t]*[A-Za-z0-9_]+:\\s*[\"']?(?<currentValue>[^\\s\"'@#]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?[\"']?"
       ]
     },
     {
@@ -82,7 +83,8 @@
     {
       "description": "hermes_native_python_version must match the one Python upstream hermes-agent locks uv.lock for (see the defaults comment), so a new Python release is not a reason to bump it on its own. Keep it out of the role group and open its PR only when approved on the Dependency Dashboard, once upstream moves",
       "matchFileNames": [
-        "roles/hermes_native/defaults/main.yml"
+        "roles/hermes_native/defaults/main.yml",
+        "roles/hermes_native/meta/argument_specs.yml"
       ],
       "matchDepNames": [
         "python"

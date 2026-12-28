@@ -23,10 +23,11 @@ argument_specs:
         description: npm install scope. 'global' installs to /usr/lib/node_modules (requires root).
       claude_code_version:
         type: str
-        default: "2.1.329"
+        # renovate: datasource=npm depName=@anthropic-ai/claude-code
+        default: "2.1.353"
         description: >
           npm package version to install. Pin to a specific version string for
-          reproducible installs (e.g. '2.1.329'). Avoid 'latest' in production.
+          reproducible installs. Avoid 'latest' in production.
       claude_code_config_dir:
         type: str
         default: "/home/{{ claude_code_user }}/.claude"

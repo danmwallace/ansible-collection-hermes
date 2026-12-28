@@ -10,14 +10,14 @@ The dashboard is accessible at `hermes-<inventory_hostname>.<hermes_domain>` and
 - `community.docker` collection on the controller
 - Target host with Docker installed and the Docker daemon running
 - An `ansible` user and a `docker` group on the target host — the role chowns all files to `ansible:docker`
-- When `hermes_traefik_enabled: true` (the default): an external `proxy_network` Docker network and a running Traefik instance with a `cloudflare` cert resolver (e.g. from `danmwallace.docker.traefik`)
+- When `hermes_traefik_enabled: true` (the default): an external Docker network named by `hermes_traefik_network` (default `systemd-proxy_network`) and a running Traefik instance with a `cloudflare` cert resolver (e.g. from `danmwallace.docker.traefik`)
 
 ## Role Variables
 
 | Variable | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `hermes_image` | str | no | `nousresearch/hermes-agent` | Hermes Agent Docker image name. |
-| `hermes_image_tag` | str | no | `v0.23.3` | Image tag, pinned to an upstream release. Set it in inventory to stay on a version across collection upgrades. |
+| `hermes_image` | str | no | `docker.io/nousresearch/hermes-agent` | Hermes Agent Docker image name. |
+| `hermes_image_tag` | str | no | see [`defaults/main.yml`](defaults/main.yml) | Image tag, pinned to an upstream release. Set it in inventory to stay on a version across collection upgrades. |
 | `hermes_container_name` | str | no | `hermes` | Name of the running container. Must match `hermes_gateway` role if both are applied to the same host. |
 | `hermes_deploy_dir` | str | no | `/opt/hermes` | Host directory for `docker-compose.yml`. |
 | `hermes_data_dir` | str | no | `/opt/hermes/data` | Host path mounted as `/opt/data` inside the container (persistent agent storage). |
@@ -38,7 +38,7 @@ The dashboard is accessible at `hermes-<inventory_hostname>.<hermes_domain>` and
 | `hermes_api_server_key` | str | yes* | `""` | API authentication key (minimum 8 characters). Required when `hermes_api_server_enabled`. **Supply from vault.** |
 | `hermes_api_server_cors_origins` | str | no | `""` | Comma-separated CORS allowed origins. Empty disables CORS. |
 | `hermes_traefik_enabled` | bool | no | `true` | When true, emits Traefik labels and joins `hermes_traefik_network`. |
-| `hermes_traefik_network` | str | no | `proxy_network` | External Docker network Traefik listens on. |
+| `hermes_traefik_network` | str | no | `systemd-proxy_network` | External Docker network Traefik listens on. |
 | `hermes_domain` | str | yes* | `""` | Base domain for Traefik host rules (e.g. `lab.example.com`). Required when `hermes_traefik_enabled`. |
 | `hermes_anthropic_api_key` | str | no | `""` | Anthropic API key passed as `ANTHROPIC_API_KEY` to the container. **Supply from vault.** |
 | `hermes_openai_api_key` | str | no | `""` | OpenAI API key passed as `OPENAI_API_KEY` to the container. **Supply from vault.** |
@@ -67,7 +67,7 @@ The dashboard is accessible at `hermes-<inventory_hostname>.<hermes_domain>` and
 
 ## Dependencies
 
-None declared in `meta/main.yml`. In practice the target host needs Docker installed. When `hermes_traefik_enabled: true` (the default), `danmwallace.docker.traefik` or equivalent must have created the external `proxy_network` Docker network.
+None declared in `meta/main.yml`. In practice the target host needs Docker installed. When `hermes_traefik_enabled: true` (the default), `danmwallace.docker.traefik` or equivalent must have created the external network named by `hermes_traefik_network`.
 
 ## Example Playbook
 
@@ -205,7 +205,7 @@ This is the merge `hermes_gateway` used to do, with the same variable names, so 
 - **`data/.env` is rendered whole.** Any line the role doesn't template is removed on the next run, which also restarts Hermes. The setup wizard (`hermes setup`) writes `TERMINAL_ENV` there; on a host where it did, set `hermes_terminal_env` to the same value (check with `sudo grep ^TERMINAL_ENV= /opt/hermes/data/.env`).
 - No host ports are published. Traffic reaches the dashboard and API server exclusively through Traefik. If you set `hermes_traefik_enabled: false`, you are responsible for exposing the ports.
 - **Bind addresses are inside the container.** `hermes_dashboard_host` and `hermes_api_server_host` default to `0.0.0.0`. Setting them to `127.0.0.1` binds the container's own loopback, which Traefik (a separate container) cannot reach, so both endpoints return 502. Because no host ports are published, `0.0.0.0` is reachable only over the Podman network, and upstream requires auth on any non-loopback bind. A running container keeps its old values until it restarts, so a wrong value can stay hidden for weeks.
-- `hermes_image_tag` defaults to a pinned upstream release (`v0.23.3`), and the default moves when the collection is updated. Set it in inventory if a collection upgrade must not also upgrade the container.
+- `hermes_image_tag` defaults to a pinned upstream release (see `defaults/main.yml`), and the default moves when the collection is updated. Set it in inventory if a collection upgrade must not also upgrade the container.
 
 ## License
 

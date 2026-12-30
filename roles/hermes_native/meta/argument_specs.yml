@@ -26,7 +26,7 @@ argument_specs:
       hermes_native_repo_version:
         type: str
         # renovate: datasource=github-releases depName=NousResearch/hermes-agent versioning=regex:^v(?<major>\d{1,3})\.(?<minor>\d+)\.(?<patch>\d+)$
-        default: v1.0.8
+        default: v1.1.2
         description: Git tag or branch to check out. Pin to a release tag for reproducibility.
       hermes_native_python_version:
         type: str

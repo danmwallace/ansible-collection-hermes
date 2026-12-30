@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- CI: an `argument_specs drift check` job (`.github/scripts/check_argument_specs.py`, the same script as danmwallace.podman) fails when a `meta/argument_specs.yml` default differs from `defaults/main.yml`. Renovate now bumps the annotated pin in both files in the same PR, so its PRs pass the check.
+
+### Fixed
+
+- `argument_specs` defaults match `defaults/main.yml` again. They still said hermes-agent `v0.23.3` (`hermes`, `hermes_gateway`, `hermes_native`; the roles install `v1.0.8`), Claude Code `2.1.329` (`claude_code`; installs `2.1.353`), `nousresearch/hermes-agent` without `docker.io/` (`hermes`, `hermes_gateway`) and `proxy_network` for `hermes_traefik_network` (`hermes`; it is `systemd-proxy_network`). The READMEs had the same stale values; for version pins they now point to `defaults/main.yml`. Documentation only: no default changed, so hosts see no change.
+
 ## [1.20.0] - 2026-12-24
 
 ### Added

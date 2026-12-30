@@ -24,7 +24,7 @@ argument_specs:
       claude_code_version:
         type: str
         # renovate: datasource=npm depName=@anthropic-ai/claude-code
-        default: "2.1.353"
+        default: "2.1.358"
         description: >
           npm package version to install. Pin to a specific version string for
           reproducible installs. Avoid 'latest' in production.
